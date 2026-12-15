@@ -99,9 +99,9 @@ export const WormholePortal: React.FC<WormholePortalProps> = ({ onEnter }) => {
       }
 
       const cx = width * 0.5;
-      const cy = height * 0.98;
-      const rxBase = Math.min(width * 0.48, 560) * warpFactor;
-      const ryBase = Math.min(height * 0.36, 315) * warpFactor;
+      const cy = height * 0.965;
+      const rxBase = Math.min(width * 0.5, 610) * warpFactor;
+      const ryBase = Math.min(height * 0.39, 345) * warpFactor;
 
       // 1. Velvety Lovable-style multi-stop blurred color bloom (contained so upper sky stays deep black)
       ctx.save();
@@ -174,7 +174,7 @@ export const WormholePortal: React.FC<WormholePortalProps> = ({ onEnter }) => {
         }
 
         ctx.strokeStyle = armGrad;
-        ctx.lineWidth = 34;
+        ctx.lineWidth = 36;
         ctx.lineCap = 'round';
         ctx.stroke();
       }

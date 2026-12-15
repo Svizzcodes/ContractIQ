@@ -105,9 +105,9 @@ export const WormholePortal: React.FC<WormholePortalProps> = ({ onEnter }) => {
       }
 
       const cx = width * 0.5;
-      const cy = height * 0.96;
-      const rxBase = Math.min(width * 0.48, 560) * warpFactor;
-      const ryBase = Math.min(height * 0.38, 330) * warpFactor;
+      const cy = height * 0.92;
+      const rxBase = Math.min(width * 0.62, 820) * warpFactor;
+      const ryBase = Math.min(height * 0.54, 480) * warpFactor;
 
       // 1. Velvety Lovable-style multi-stop blurred color bloom (blue-violet -> hot pink -> orange)
       ctx.save();
@@ -180,7 +180,7 @@ export const WormholePortal: React.FC<WormholePortalProps> = ({ onEnter }) => {
         }
 
         ctx.strokeStyle = armGrad;
-        ctx.lineWidth = 34;
+        ctx.lineWidth = 48;
         ctx.lineCap = 'round';
         ctx.stroke();
       }
@@ -240,7 +240,7 @@ export const WormholePortal: React.FC<WormholePortalProps> = ({ onEnter }) => {
 
       <div className="wormhole-center-stage">
         <div className="wormhole-logo">
-          <BrandMark size={38} />
+          <BrandMark size={54} />
         </div>
 
         <p className="wormhole-headline">
@@ -255,7 +255,7 @@ export const WormholePortal: React.FC<WormholePortalProps> = ({ onEnter }) => {
           onClick={triggerEnter}
         >
           <span>Enter ContractIQ</span>
-          <ArrowRight size={16} aria-hidden="true" />
+          <ArrowRight size={20} aria-hidden="true" />
         </button>
 
         <span className="wormhole-key-hint">Press Enter or click to launch</span>

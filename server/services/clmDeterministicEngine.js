@@ -201,16 +201,16 @@ function segmentClauses(text) {
 
 function inferClauseCategory(text) {
   const t = text.toLowerCase();
-  if (/liability|aggregate|consequential|indirect damages/.test(t)) return 'Limitation of Liability';
+  if (/liability|aggregate|consequential|indirect damages|financial responsibility|maximum responsibility/.test(t)) return 'Limitation of Liability';
   if (/indemnif|hold harmless|third-party claims/.test(t)) return 'Indemnification';
-  if (/auto-renew|automatically renew|non-renewal|uplift|renewal/.test(t)) return 'Auto-Renewal & Term';
+  if (/auto-renew|automatically renew|non-renewal|uplift|renewal|stays active year after year|rate increase|continues automatically/.test(t)) return 'Auto-Renewal & Term';
   if (/residual|confidential|trade secret|return or destruction/.test(t)) return 'Confidentiality & Residuals';
   if (/data breach|security breach|personal data|subprocessor|gdpr|soc\s*2|audit|scc/.test(t)) return 'Data Privacy & Security';
   if (/payment|invoice|net\s*\d+|suspend|interest/.test(t)) return 'Payment & Invoicing';
   if (/sla|availability|uptime|service level|accept|rejection/.test(t)) return 'Service Levels & Acceptance';
   if (/intellectual property|work product|ownership|foreground/.test(t)) return 'Intellectual Property';
   if (/terminat|liquidated damages|convenience/.test(t)) return 'Termination Rights';
-  if (/governing law|venue|jurisdiction|injunctive/.test(t)) return 'Governing Law & Remedies';
+  if (/governing law|governed by|laws of|venue|jurisdiction|injunctive/.test(t)) return 'Governing Law & Remedies';
   return 'Commercial Scope & General';
 }
 
@@ -234,12 +234,15 @@ function evaluateClauseAgainstPlaybook(section, idx, playbook, docType) {
     const oneMonth = /one\s*\(1\)\s*month|1\s+month/.test(lower);
     const actualMonths = oneMonth ? 1 : months;
 
-    if (/unlimited/.test(lower) && /customer/.test(lower)) {
+    const fixedDollarCap = lower.match(/limited\s+to\s+\$\s?([\d,]+)/);
+    const hasTinyDollarCap = fixedDollarCap ? Number(fixedDollarCap[1].replace(/,/g, '')) < 50000 : false;
+
+    if ((/unlimited|no limit|uncapped/.test(lower) && /(customer|client)/.test(lower)) || hasTinyDollarCap) {
       riskLevel = 'Critical';
       riskScore = 94;
       playbookStatus = 'Violation';
       ruleViolated = `Liability Symmetry & ${playbook.minLiabilityMonths}-Month Cap Floor`;
-      issueSummary = `Vendor liability is capped at ${actualMonths || 'below-standard'} months while Customer liability is uncapped.`;
+      issueSummary = `Asymmetric or sub-standard liability cap${hasTinyDollarCap ? ` ($${fixedDollarCap[1]} vendor cap)` : ''} leaving Customer exposed.`;
       proposedText = `TO THE MAXIMUM EXTENT PERMITTED BY LAW, EXCEPT FOR BREACHES OF CONFIDENTIALITY OR INDEMNIFICATION OBLIGATIONS, EACH PARTY'S TOTAL AGGREGATE LIABILITY ARISING OUT OF OR RELATED TO THIS AGREEMENT SHALL NOT EXCEED THE FEES PAID OR PAYABLE BY CUSTOMER IN THE TWELVE (${playbook.minLiabilityMonths}) MONTHS PRECEDING THE EVENT GIVING RISE TO LIABILITY. NEITHER PARTY SHALL BE LIABLE FOR INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES.`;
       rationale = `Enforces mutual liability parity and raises the liability cap floor to ${playbook.minLiabilityMonths} months of fees per Playbook Section 4.1.`;
     } else if (actualMonths !== null && actualMonths < playbook.minLiabilityMonths) {
@@ -274,12 +277,13 @@ function evaluateClauseAgainstPlaybook(section, idx, playbook, docType) {
 
   // 3. Auto-Renewal & Notice checks
   else if (category === 'Auto-Renewal & Term') {
-    const noticeMatch = lower.match(/(\d+)\s*\)\s*days|(\d+)\s+days/);
+    const noticeMatch = lower.match(/(\d+)\s*\)\s*days|(\d+)\s+(?:calendar\s+)?days/);
     const noticeDays = noticeMatch ? Number(noticeMatch[1] || noticeMatch[2]) : 0;
     const upliftMatch = lower.match(/(\d+(?:\.\d+)?)\s*(?:percent|%)/);
     const uplift = upliftMatch ? Number(upliftMatch[1]) : 0;
+    const autoRenewPhrase = /automatically renew|stays active year after year|continues automatically/.test(lower);
 
-    if ((/automatically renew/.test(lower) && !playbook.allowAutoRenewal) || noticeDays > playbook.maxRenewalNoticeDays || uplift > 5) {
+    if ((autoRenewPhrase && !playbook.allowAutoRenewal) || noticeDays > playbook.maxRenewalNoticeDays || uplift > 5) {
       riskLevel = 'High';
       riskScore = 79;
       playbookStatus = 'Violation';

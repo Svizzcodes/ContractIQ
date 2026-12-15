@@ -237,31 +237,43 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [hoveredStream, setHoveredStream] = useState<string>('policy');
   const [activeStageIdx, setActiveStageIdx] = useState<number>(0);
   const [activeSplitId, setActiveSplitId] = useState<string>('renewal');
-  const [revealedPhases, setRevealedPhases] = useState<Record<number, boolean>>({});
-  const phaseRefs = useRef<Array<HTMLElement | null>>([]);
+  const [revealedCount, setRevealedCount] = useState<number>(0);
+  const phasesSectionRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined') {
-      setRevealedPhases({ 0: true, 1: true, 2: true, 3: true, 4: true });
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      setRevealedCount(PIPELINE_PHASES.length);
       return;
     }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            const idx = Number((entry.target as HTMLElement).dataset.phaseIdx);
-            if (!Number.isNaN(idx)) {
-              setRevealedPhases((prev) => (prev[idx] ? prev : { ...prev, [idx]: true }));
-            }
-          }
-        });
-      },
-      { threshold: 0.18, rootMargin: '0px 0px -40px 0px' }
-    );
-    phaseRefs.current.forEach((el) => {
-      if (el) observer.observe(el);
-    });
-    return () => observer.disconnect();
+
+    const updateProgress = () => {
+      const sec = phasesSectionRef.current;
+      if (!sec) return;
+      const rect = sec.getBoundingClientRect();
+      const scrollable = Math.max(1, sec.offsetHeight - window.innerHeight * 0.72);
+      const passed = window.innerHeight * 0.36 - rect.top;
+      if (passed <= 0) {
+        setRevealedCount(0);
+        return;
+      }
+      const progress = Math.max(0, Math.min(1, passed / scrollable));
+      const count = Math.min(
+        PIPELINE_PHASES.length,
+        Math.ceil(progress * (PIPELINE_PHASES.length + 0.15))
+      );
+      setRevealedCount((prev) => (prev === count ? prev : count));
+    };
+
+    updateProgress();
+    window.addEventListener('scroll', updateProgress, { passive: true });
+    window.addEventListener('resize', updateProgress, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', updateProgress);
+      window.removeEventListener('resize', updateProgress);
+    };
   }, []);
 
   const activeStreamObj =
@@ -451,39 +463,36 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       </section>
 
       {/* ====================================================================
-          SECTION 2B: SCROLL-UP PIPELINE PHASES (ONE BY ONE REVEAL)
+          SECTION 2B: PINNED SCROLL-UP PIPELINE PHASES (HIDDEN UNTIL SCROLL)
          ==================================================================== */}
-      <section className="scroll-phases-section">
-        <div className="container scroll-phases-inner">
-          <div className="arch-head-center">
-            <p className="tag-lavender">HOW EACH PHASE WORKS</p>
-            <h2>
-              Five sequential phases—built to finish cleanly, step by{' '}
-              <em className="serif-accent">step.</em>
-            </h2>
-          </div>
+      <section ref={phasesSectionRef} className="scroll-phases-section">
+        <div className="scroll-phases-sticky">
+          <div className="container scroll-phases-inner">
+            <div className="arch-head-center">
+              <p className="tag-lavender">HOW EACH PHASE WORKS</p>
+              <h2>
+                Five sequential phases—built to finish cleanly, step by{' '}
+                <em className="serif-accent">step.</em>
+              </h2>
+            </div>
 
-          <div className="scroll-phases-stack">
-            {PIPELINE_PHASES.map((phase, idx) => (
-              <article
-                key={phase.num}
-                ref={(el) => {
-                  phaseRefs.current[idx] = el;
-                }}
-                data-phase-idx={idx}
-                style={{ transitionDelay: `${idx * 70}ms` }}
-                className={`phase-scroll-card ${revealedPhases[idx] ? 'is-revealed' : ''}`}
-              >
-                <div className="phase-card-left">
-                  <span className="phase-big-num">{phase.num}</span>
-                  <span className="phase-badge-pill">{phase.badge}</span>
-                </div>
-                <div className="phase-card-body">
-                  <h3>{phase.title}</h3>
-                  <p>{phase.whatWeDid}</p>
-                </div>
-              </article>
-            ))}
+            <div className="scroll-phases-stack">
+              {PIPELINE_PHASES.map((phase, idx) => (
+                <article
+                  key={phase.num}
+                  className={`phase-scroll-card ${idx < revealedCount ? 'is-revealed' : ''}`}
+                >
+                  <div className="phase-card-left">
+                    <span className="phase-big-num">{phase.num}</span>
+                    <span className="phase-badge-pill">{phase.badge}</span>
+                  </div>
+                  <div className="phase-card-body">
+                    <h3>{phase.title}</h3>
+                    <p>{phase.whatWeDid}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
           </div>
         </div>
       </section>

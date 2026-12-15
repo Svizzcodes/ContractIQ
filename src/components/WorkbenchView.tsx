@@ -7,7 +7,6 @@ import {
   Download,
   FileText,
   FileUp,
-  Mail,
   Play,
   Plus,
   Sliders,
@@ -701,31 +700,6 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
                         ? 'Download Branded Purple PDF'
                         : 'Sign, Lock & Download Branded PDF'}
                   </span>
-                </button>
-                <button
-                  type="button"
-                  className="btn-wb-subtle"
-                  onClick={() => {
-                    exportContractPdf(activeContract);
-                    const subject = encodeURIComponent(
-                      `ContractIQ Report: ${activeContract.title} (${activeContract.overallRiskScore} -> ${residualScore}/100)`
-                    );
-                    const body = encodeURIComponent(
-                      `ContractIQ Summary for ${activeContract.title}\n` +
-                        `Counterparty: ${activeContract.parties.counterparty}\n` +
-                        `Value: ${activeContract.estimatedValue > 0 ? `$${activeContract.estimatedValue.toLocaleString()}` : 'Non-monetary'}\n` +
-                        `Risk Reduced: ${activeContract.overallRiskScore} -> ${residualScore}/100 (${acceptedCount} fixes applied)\n\n` +
-                        `Upcoming Deadlines:\n` +
-                        activeContract.obligations
-                          .map((o) => `- ${o.dueDate} | ${o.title} (${o.owner})`)
-                          .join('\n') +
-                        `\n\n(Note: Branded PDF downloaded locally—attach it to this email.)`
-                    );
-                    window.location.href = `mailto:shlokvij@gmail.com?subject=${subject}&body=${body}`;
-                  }}
-                >
-                  <Mail size={14} />
-                  <span>Email PDF &amp; Deadlines to shlokvij@gmail.com</span>
                 </button>
               </div>
             </div>

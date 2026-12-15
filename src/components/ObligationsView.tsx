@@ -35,6 +35,8 @@ export const ObligationsView: React.FC<ObligationsViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<DeadlineFilter>('COMING_SOON');
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [recipientEmail, setRecipientEmail] = useState<string>('');
+  const [emailPromptNote, setEmailPromptNote] = useState<string | null>(null);
 
   const openObligations = obligations.filter((o) => o.status !== 'completed');
   const nearestDeadline = openObligations[0] || obligations[0] || null;
@@ -77,6 +79,12 @@ export const ObligationsView: React.FC<ObligationsViewProps> = ({
   };
 
   const handleEmailUpcomingDigest = () => {
+    const cleanEmail = recipientEmail.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setEmailPromptNote('Enter an email address above first.');
+      return;
+    }
+    setEmailPromptNote(null);
     const topItems = openObligations.slice(0, 6);
     const subject = encodeURIComponent(
       `ContractIQ Deadline Alert: Nearest due ${nearestDeadline?.dueDate || ''} (${topItems.length} upcoming)`
@@ -94,7 +102,7 @@ export const ObligationsView: React.FC<ObligationsViewProps> = ({
       const { contract } = findContractAndClause(nearestDeadline);
       if (contract) exportContractPdf(contract);
     }
-    window.location.href = `mailto:shlokvij@gmail.com?subject=${subject}&body=${body}`;
+    window.location.href = `mailto:${encodeURIComponent(cleanEmail)}?subject=${subject}&body=${body}`;
   };
 
   return (
@@ -150,14 +158,28 @@ export const ObligationsView: React.FC<ObligationsViewProps> = ({
               <p>{nearestDeadline.description}</p>
             </div>
             <div className="nearest-banner-actions">
-              <button
-                type="button"
-                className="btn-story-white"
-                onClick={handleEmailUpcomingDigest}
-              >
-                <Mail size={15} />
-                <span>Email Digest &amp; PDF to shlokvij@gmail.com</span>
-              </button>
+              <div className="deadline-email-row">
+                <input
+                  type="email"
+                  className="wb-input deadline-email-input"
+                  value={recipientEmail}
+                  onChange={(e) => {
+                    setRecipientEmail(e.target.value);
+                    if (emailPromptNote) setEmailPromptNote(null);
+                  }}
+                  placeholder="Enter your email ID"
+                  aria-label="Recipient email address"
+                />
+                <button
+                  type="button"
+                  className="btn-story-white"
+                  onClick={handleEmailUpcomingDigest}
+                >
+                  <Mail size={15} />
+                  <span>Email Digest &amp; PDF</span>
+                </button>
+              </div>
+              {emailPromptNote && <span className="error-inline">{emailPromptNote}</span>}
               <button
                 type="button"
                 className="btn-wb-subtle"

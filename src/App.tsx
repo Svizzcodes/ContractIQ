@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from './api/client';
 import { LandingPage } from './components/LandingPage';
+import { MigrationView } from './components/MigrationView';
 import { Navbar } from './components/Navbar';
 import { ObligationsView } from './components/ObligationsView';
 import { RepositoryView } from './components/RepositoryView';
@@ -200,6 +201,14 @@ export function App() {
           obligations={obligations}
           contracts={contracts}
           onToggleStatus={handleToggleObligation}
+        />
+      )}
+
+      {view === 'migration' && (
+        <MigrationView
+          contracts={contracts}
+          onContractCreated={handleContractCreated}
+          onNavigate={handleNavigate}
         />
       )}
 

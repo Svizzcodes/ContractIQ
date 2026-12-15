@@ -19,6 +19,7 @@ const NAV_ITEMS: Array<{
   { id: 'workbench', label: 'Workspace', view: 'workbench' },
   { id: 'repository', label: 'Contracts', view: 'repository' },
   { id: 'obligations', label: 'Deadlines', view: 'obligations' },
+  { id: 'migration', label: 'Migration', view: 'migration' },
 ];
 
 export const Navbar: React.FC<NavbarProps> = ({

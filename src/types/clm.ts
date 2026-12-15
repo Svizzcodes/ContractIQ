@@ -3,6 +3,7 @@ export type RouteView =
   | 'workbench'
   | 'repository'
   | 'obligations'
+  | 'migration'
   | 'architecture';
 
 export type RiskLevel = 'Low' | 'Medium' | 'High' | 'Critical';

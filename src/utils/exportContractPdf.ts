@@ -154,37 +154,83 @@ export function exportContractPdf(contract: ContractRecord) {
   );
   y += 7;
 
-  // 4 CONCISE KPI BOXES
+  // 4 CONCISE KPI BOXES + COMPLIANCE GAUGE
+  const totalClauses = Math.max(1, contract.clauses.length);
+  const safeClauses = contract.clauses.filter(
+    (c) => c.redlineStatus === 'not_needed' || c.redlineStatus === 'accepted'
+  ).length;
+  const compliancePct = Math.round((safeClauses / totalClauses) * 100);
+  const riskReductionPct =
+    contract.overallRiskScore > 0
+      ? Math.max(0, Math.round(((contract.overallRiskScore - residualScore) / contract.overallRiskScore) * 100))
+      : 0;
+
   const boxW = (CONTENT_W - 9) / 4;
   const nextOb = contract.obligations[0]?.dueDate || contract.dates.expirationDate;
   const metrics = [
-    { label: 'RISK SCORE', val: `${contract.overallRiskScore} -> ${residualScore}/100` },
-    { label: 'TRAPS RESOLVED', val: `${acceptedCount} of ${riskyClauses.length}` },
+    {
+      label: 'RISK REDUCTION',
+      val: `${contract.overallRiskScore} -> ${residualScore}`,
+      sub: riskReductionPct > 0 ? `-${riskReductionPct}% lower risk` : 'Playbook scored',
+    },
+    {
+      label: 'CLAUSE SAFETY',
+      val: `${compliancePct}% Safe`,
+      sub: `${acceptedCount} of ${riskyClauses.length} traps fixed`,
+    },
     {
       label: 'DEAL VALUE',
-      val: contract.estimatedValue > 0 ? `$${contract.estimatedValue.toLocaleString()}` : 'NDA / Standard',
+      val: contract.estimatedValue > 0 ? `$${contract.estimatedValue.toLocaleString()}` : 'NDA',
+      sub: `${contract.docType} agreement`,
     },
-    { label: 'NEXT DEADLINE', val: nextOb },
+    {
+      label: 'NEXT DEADLINE',
+      val: nextOb,
+      sub: `${contract.obligations.length} dates tracked`,
+    },
   ];
 
   metrics.forEach((m, i) => {
     const bx = MARGIN + i * (boxW + 3);
-    drawGradientPill(doc, bx, y, boxW, 17.5, [64, 28, 128], [41, 16, 86]);
+    drawGradientPill(doc, bx, y, boxW, 21, [64, 28, 128], [41, 16, 86]);
     doc.setDrawColor(167, 139, 250);
     doc.setLineWidth(0.25);
-    doc.rect(bx, y, boxW, 17.5);
+    doc.rect(bx, y, boxW, 21);
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.8);
+    doc.setFontSize(6.6);
     doc.setTextColor(216, 198, 255);
-    doc.text(m.label, bx + 3.2, y + 5.8);
+    doc.text(m.label, bx + 3.2, y + 5.5);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10.5);
     doc.setTextColor(255, 255, 255);
-    doc.text(m.val, bx + 3.2, y + 13);
+    doc.text(m.val, bx + 3.2, y + 12.2);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(196, 181, 253);
+    doc.text(m.sub, bx + 3.2, y + 17.5);
   });
-  y += 24;
+  y += 25;
+
+  // VISUAL COMPLIANCE PROGRESS BAR ELEMENT
+  doc.setFillColor(29, 13, 62);
+  doc.setDrawColor(109, 40, 217);
+  doc.roundedRect(MARGIN, y, CONTENT_W, 11, 2, 2, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(233, 227, 255);
+  doc.text(`OVERALL COMPLIANCE HEALTH: ${compliancePct}% (${safeClauses}/${totalClauses} CLAUSES SAFE)`, MARGIN + 4, y + 4.8);
+
+  const trackX = MARGIN + 4;
+  const trackY = y + 7;
+  const trackW = CONTENT_W - 8;
+  doc.setFillColor(17, 7, 36);
+  doc.roundedRect(trackX, trackY, trackW, 2.2, 1, 1, 'F');
+  const fillW = Math.max(4, (trackW * compliancePct) / 100);
+  drawGradientPill(doc, trackX, trackY, fillW, 2.2, [124, 58, 237], [167, 243, 208]);
+  y += 16;
 
   // QUICK HIGHLIGHTS: WHAT NEEDS ACTION / WHAT WAS FIXED
   doc.setFont('helvetica', 'bold');

@@ -476,22 +476,47 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </h2>
             </div>
 
-            <div className="scroll-phases-stack">
-              {PIPELINE_PHASES.map((phase, idx) => (
-                <article
-                  key={phase.num}
-                  className={`phase-scroll-card ${idx < revealedCount ? 'is-revealed' : ''}`}
-                >
-                  <div className="phase-card-left">
-                    <span className="phase-big-num">{phase.num}</span>
-                    <span className="phase-badge-pill">{phase.badge}</span>
-                  </div>
-                  <div className="phase-card-body">
-                    <h3>{phase.title}</h3>
-                    <p>{phase.whatWeDid}</p>
-                  </div>
-                </article>
-              ))}
+            <div className="scroll-phases-deck-stage">
+              <div className="deck-status-pill">
+                <span>
+                  {revealedCount === 0
+                    ? 'Scroll down to stack phases 01 → 05'
+                    : `Phase 0${revealedCount} of 0${PIPELINE_PHASES.length}`}
+                </span>
+              </div>
+
+              <div className="scroll-phases-stack">
+                {PIPELINE_PHASES.map((phase, idx) => {
+                  const isRevealed = idx < revealedCount;
+                  const depth = isRevealed ? Math.max(0, revealedCount - 1 - idx) : 0;
+                  const isTopCard = idx === revealedCount - 1;
+                  const translateY = !isRevealed ? 110 : -depth * 14;
+                  const scale = !isRevealed ? 0.96 : 1 - depth * 0.035;
+
+                  return (
+                    <article
+                      key={phase.num}
+                      style={{
+                        zIndex: idx + 1,
+                        opacity: !isRevealed ? 0 : 1,
+                        transform: `translateY(${translateY}px) scale(${scale})`,
+                      }}
+                      className={`phase-scroll-card ${isRevealed ? 'is-revealed' : ''} ${
+                        isTopCard ? 'is-top-card' : isRevealed ? 'is-under-card' : ''
+                      }`}
+                    >
+                      <div className="phase-card-left">
+                        <span className="phase-big-num">{phase.num}</span>
+                        <span className="phase-badge-pill">{phase.badge}</span>
+                      </div>
+                      <div className="phase-card-body">
+                        <h3>{phase.title}</h3>
+                        <p>{phase.whatWeDid}</p>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>
@@ -754,6 +779,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </button>
             <button type="button" onClick={() => onNavigate('obligations')}>
               Deadlines
+            </button>
+            <button type="button" onClick={() => onNavigate('migration')}>
+              Migration
             </button>
             {onReplayPortal && (
               <button type="button" onClick={onReplayPortal}>

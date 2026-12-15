@@ -10,7 +10,7 @@ interface ObligationsViewProps {
   onToggleStatus: (contractId: string, obId: string, status: ObligationStatus) => void;
 }
 
-type DeadlineFilter = 'COMING_SOON' | 'ALL' | ObligationStatus;
+type DeadlineFilter = 'COMING_SOON' | 'OPEN' | 'ALL' | ObligationStatus;
 
 function getDaysUntil(dueDate: string): number {
   const due = new Date(`${dueDate}T00:00:00Z`).getTime();
@@ -48,9 +48,11 @@ export const ObligationsView: React.FC<ObligationsViewProps> = ({
   const filtered =
     statusFilter === 'COMING_SOON'
       ? comingSoonItems
-      : statusFilter === 'ALL'
-        ? obligations
-        : obligations.filter((o) => o.status === statusFilter);
+      : statusFilter === 'OPEN'
+        ? openObligations
+        : statusFilter === 'ALL'
+          ? obligations
+          : obligations.filter((o) => o.status === statusFilter);
 
   const pendingCount = obligations.filter((o) => o.status === 'pending').length;
   const completedCount = obligations.filter((o) => o.status === 'completed').length;
@@ -141,6 +143,53 @@ export const ObligationsView: React.FC<ObligationsViewProps> = ({
             ))}
           </div>
         </header>
+
+        {/* 4-CARD DEADLINES COMMAND TAB STRIP AT THE TOP */}
+        <div className="vault-kpi-grid" role="tablist" aria-label="Deadline summary tabs">
+          <button
+            type="button"
+            className={`vault-kpi-card deadline-kpi-btn ${statusFilter === 'COMING_SOON' ? 'is-selected' : 'is-warn'}`}
+            onClick={() => setStatusFilter('COMING_SOON')}
+          >
+            <span>Nearest Deadline</span>
+            <strong>{nearestDeadline ? nearestDeadline.dueDate : 'None'}</strong>
+            <small>
+              {nearestDeadline && nearestDays !== null
+                ? `${formatCountdownLabel(nearestDays, nearestDeadline.status)} · ${nearestDeadline.category}`
+                : 'No pending dates'}
+            </small>
+          </button>
+
+          <button
+            type="button"
+            className={`vault-kpi-card deadline-kpi-btn ${statusFilter === 'COMING_SOON' ? 'is-selected' : 'is-violet'}`}
+            onClick={() => setStatusFilter('COMING_SOON')}
+          >
+            <span>Coming Soon (≤90d)</span>
+            <strong>{comingSoonItems.length}</strong>
+            <small>Approaching obligations</small>
+          </button>
+
+          <button
+            type="button"
+            className={`vault-kpi-card deadline-kpi-btn ${statusFilter === 'OPEN' ? 'is-selected' : ''}`}
+            onClick={() => setStatusFilter('OPEN')}
+          >
+            <span>Open &amp; At Risk</span>
+            <strong>{pendingCount + atRiskCount}</strong>
+            <small>{atRiskCount} flagged at risk</small>
+          </button>
+
+          <button
+            type="button"
+            className={`vault-kpi-card deadline-kpi-btn ${statusFilter === 'completed' ? 'is-selected' : 'is-ok'}`}
+            onClick={() => setStatusFilter('completed')}
+          >
+            <span>Completed</span>
+            <strong>{completedCount}</strong>
+            <small>Settled &amp; archived</small>
+          </button>
+        </div>
 
         {/* NEAREST APPROACHING DEADLINE ALERT BANNER */}
         {nearestDeadline && nearestDays !== null && (

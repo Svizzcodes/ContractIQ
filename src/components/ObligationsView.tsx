@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Copy, Download, FileSearch } from 'lucide-react';
+import { BellRing, Check, Copy, Download, FileSearch, Mail } from 'lucide-react';
 import { StudioAuraCanvas } from './StudioAuraCanvas';
 import { exportContractPdf } from '../utils/exportContractPdf';
 import type { ContractRecord, ObligationItem, ObligationStatus } from '../types/clm';
@@ -10,18 +10,45 @@ interface ObligationsViewProps {
   onToggleStatus: (contractId: string, obId: string, status: ObligationStatus) => void;
 }
 
+type DeadlineFilter = 'COMING_SOON' | 'ALL' | ObligationStatus;
+
+function getDaysUntil(dueDate: string): number {
+  const due = new Date(`${dueDate}T00:00:00Z`).getTime();
+  const today = new Date();
+  const todayUtc = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  return Math.round((due - todayUtc) / 86400000);
+}
+
+function formatCountdownLabel(days: number, status: ObligationStatus): string {
+  if (status === 'completed') return 'Completed';
+  if (days < 0) return `${Math.abs(days)}d overdue`;
+  if (days === 0) return 'Due today';
+  if (days === 1) return 'Due tomorrow';
+  return `In ${days} days`;
+}
+
 export const ObligationsView: React.FC<ObligationsViewProps> = ({
   obligations,
   contracts,
   onToggleStatus,
 }) => {
-  const [statusFilter, setStatusFilter] = useState<'ALL' | ObligationStatus>('ALL');
+  const [statusFilter, setStatusFilter] = useState<DeadlineFilter>('COMING_SOON');
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const filtered = obligations.filter(
-    (o) => statusFilter === 'ALL' || o.status === statusFilter
-  );
+  const openObligations = obligations.filter((o) => o.status !== 'completed');
+  const nearestDeadline = openObligations[0] || obligations[0] || null;
+  const nearestDays = nearestDeadline ? getDaysUntil(nearestDeadline.dueDate) : null;
+
+  const nearWindow = openObligations.filter((o) => getDaysUntil(o.dueDate) <= 90);
+  const comingSoonItems = nearWindow.length > 0 ? nearWindow : openObligations.slice(0, 4);
+
+  const filtered =
+    statusFilter === 'COMING_SOON'
+      ? comingSoonItems
+      : statusFilter === 'ALL'
+        ? obligations
+        : obligations.filter((o) => o.status === statusFilter);
 
   const pendingCount = obligations.filter((o) => o.status === 'pending').length;
   const completedCount = obligations.filter((o) => o.status === 'completed').length;
@@ -45,8 +72,29 @@ export const ObligationsView: React.FC<ObligationsViewProps> = ({
       setCopiedKey(key);
       setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 2500);
     } catch {
-      // clipboard fallback unavailable in headless environment
+      // clipboard fallback unavailable
     }
+  };
+
+  const handleEmailUpcomingDigest = () => {
+    const topItems = openObligations.slice(0, 6);
+    const subject = encodeURIComponent(
+      `ContractIQ Deadline Alert: Nearest due ${nearestDeadline?.dueDate || ''} (${topItems.length} upcoming)`
+    );
+    const body = encodeURIComponent(
+      `Upcoming ContractIQ Deadlines & Renewal Cutoffs:\n\n` +
+        topItems
+          .map(
+            (o) =>
+              `• ${o.dueDate} (${formatCountdownLabel(getDaysUntil(o.dueDate), o.status)}) — ${o.title} [${o.owner}]\n  ${o.description}`
+          )
+          .join('\n\n')
+    );
+    if (nearestDeadline) {
+      const { contract } = findContractAndClause(nearestDeadline);
+      if (contract) exportContractPdf(contract);
+    }
+    window.location.href = `mailto:shlokvij@gmail.com?subject=${subject}&body=${body}`;
   };
 
   return (
@@ -58,24 +106,72 @@ export const ObligationsView: React.FC<ObligationsViewProps> = ({
             <p className="tag-lavender">OBLIGATION &amp; RENEWAL COMMAND</p>
             <h1>Upcoming Deadlines &amp; Renewals</h1>
             <p className="ledger-sub">
-              {pendingCount} pending · {atRiskCount} at risk · {completedCount} completed — inspect
-              the source clause or copy an action notice directly without leaving this timeline.
+              {pendingCount} pending · {atRiskCount} at risk · {completedCount} done — catches
+              upcoming renewal cutoffs, invoice milestones, and compliance audits before they lock
+              you in.
             </p>
           </div>
 
           <div className="ledger-filter-tabs">
-            {(['ALL', 'pending', 'at_risk', 'completed'] as const).map((st) => (
+            {(
+              [
+                { id: 'COMING_SOON', label: `Coming Soon (${comingSoonItems.length})` },
+                { id: 'ALL', label: `All (${obligations.length})` },
+                { id: 'pending', label: 'Pending' },
+                { id: 'at_risk', label: 'At Risk' },
+                { id: 'completed', label: 'Done' },
+              ] as const
+            ).map((tab) => (
               <button
-                key={st}
+                key={tab.id}
                 type="button"
-                className={statusFilter === st ? 'is-active' : ''}
-                onClick={() => setStatusFilter(st)}
+                className={statusFilter === tab.id ? 'is-active' : ''}
+                onClick={() => setStatusFilter(tab.id)}
               >
-                {st === 'ALL' ? 'All' : st === 'completed' ? 'Done' : st.replace('_', ' ')}
+                {tab.label}
               </button>
             ))}
           </div>
         </header>
+
+        {/* NEAREST APPROACHING DEADLINE ALERT BANNER */}
+        {nearestDeadline && nearestDays !== null && (
+          <section className="nearest-deadline-banner" aria-label="Nearest Approaching Deadline">
+            <div className="nearest-banner-left">
+              <div className="nearest-kicker-row">
+                <BellRing size={15} className="tone-warn" />
+                <span>
+                  NEAREST APPROACHING ·{' '}
+                  {formatCountdownLabel(nearestDays, nearestDeadline.status).toUpperCase()} (
+                  {nearestDeadline.dueDate})
+                </span>
+              </div>
+              <h2>{nearestDeadline.title}</h2>
+              <p>{nearestDeadline.description}</p>
+            </div>
+            <div className="nearest-banner-actions">
+              <button
+                type="button"
+                className="btn-story-white"
+                onClick={handleEmailUpcomingDigest}
+              >
+                <Mail size={15} />
+                <span>Email Digest &amp; PDF to shlokvij@gmail.com</span>
+              </button>
+              <button
+                type="button"
+                className="btn-wb-subtle"
+                onClick={() => {
+                  const key = `${nearestDeadline.contractId}-${nearestDeadline.id}`;
+                  setExpandedKey(expandedKey === key ? null : key);
+                }}
+              >
+                <FileSearch size={14} />
+                <span>Inspect Action Notice</span>
+              </button>
+            </div>
+          </section>
+        )}
 
         <div className="timeline-spine-wrap">
           <div className="timeline-spine-line" aria-hidden="true" />
@@ -83,6 +179,8 @@ export const ObligationsView: React.FC<ObligationsViewProps> = ({
           {filtered.map((ob) => {
             const key = `${ob.contractId}-${ob.id}`;
             const isExpanded = expandedKey === key;
+            const days = getDaysUntil(ob.dueDate);
+            const isNear = ob.status !== 'completed' && days <= 90;
             const { contract, clause } = findContractAndClause(ob);
             const noticeText = buildNoticeDraft(ob, contract);
 
@@ -91,6 +189,9 @@ export const ObligationsView: React.FC<ObligationsViewProps> = ({
                 <div className="timeline-date-col">
                   <span className={`timeline-node node-${ob.status}`} />
                   <time dateTime={ob.dueDate}>{ob.dueDate}</time>
+                  <span className={`countdown-chip ${isNear ? 'is-near' : ''}`}>
+                    {formatCountdownLabel(days, ob.status)}
+                  </span>
                   <span className="timeline-cat">{ob.category}</span>
                 </div>
 

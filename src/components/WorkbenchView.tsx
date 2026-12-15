@@ -7,8 +7,11 @@ import {
   Download,
   FileText,
   FileUp,
+  Mail,
   Play,
+  Plus,
   Sliders,
+  Trash2,
   X,
 } from 'lucide-react';
 import { api } from '../api/client';
@@ -16,8 +19,10 @@ import { exportContractPdf } from '../utils/exportContractPdf';
 import type {
   ContractClause,
   ContractRecord,
+  CustomPlaybookRule,
   PlaybookConfig,
   RedlineStatus,
+  RiskLevel,
   RouteView,
   SampleContract,
 } from '../types/clm';
@@ -102,11 +107,38 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
 
   const [pbDraft, setPbDraft] = useState<PlaybookConfig | null>(playbook);
   const pbDialogRef = useRef<HTMLDialogElement>(null);
+  const [newRuleTitle, setNewRuleTitle] = useState('');
+  const [newRuleKeywords, setNewRuleKeywords] = useState('');
+  const [newRuleLevel, setNewRuleLevel] = useState<RiskLevel>('High');
+  const [newRuleReq, setNewRuleReq] = useState('');
 
   const openPlaybookDialog = () => {
-    setPbDraft(playbook);
+    setPbDraft(playbook ? { ...playbook, customRules: [...(playbook.customRules || [])] } : null);
     setShowPlaybookModal(true);
     setTimeout(() => pbDialogRef.current?.showModal(), 0);
+  };
+
+  const handleAddCustomRule = () => {
+    if (!pbDraft || !newRuleTitle.trim() || !newRuleKeywords.trim()) return;
+    const rule: CustomPlaybookRule = {
+      id: `rule-${Date.now()}`,
+      title: newRuleTitle.trim(),
+      keywords: newRuleKeywords
+        .split(',')
+        .map((k) => k.trim())
+        .filter(Boolean),
+      riskLevel: newRuleLevel,
+      requirement: newRuleReq.trim() || `Enforce company policy: ${newRuleTitle.trim()}.`,
+      guidance: `Added to company knowledge base (${newRuleLevel} severity).`,
+      enabled: true,
+    };
+    setPbDraft({
+      ...pbDraft,
+      customRules: [...(pbDraft.customRules || []), rule],
+    });
+    setNewRuleTitle('');
+    setNewRuleKeywords('');
+    setNewRuleReq('');
   };
 
   const closePlaybookDialog = () => {
@@ -670,6 +702,31 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
                         : 'Sign, Lock & Download Branded PDF'}
                   </span>
                 </button>
+                <button
+                  type="button"
+                  className="btn-wb-subtle"
+                  onClick={() => {
+                    exportContractPdf(activeContract);
+                    const subject = encodeURIComponent(
+                      `ContractIQ Report: ${activeContract.title} (${activeContract.overallRiskScore} -> ${residualScore}/100)`
+                    );
+                    const body = encodeURIComponent(
+                      `ContractIQ Summary for ${activeContract.title}\n` +
+                        `Counterparty: ${activeContract.parties.counterparty}\n` +
+                        `Value: ${activeContract.estimatedValue > 0 ? `$${activeContract.estimatedValue.toLocaleString()}` : 'Non-monetary'}\n` +
+                        `Risk Reduced: ${activeContract.overallRiskScore} -> ${residualScore}/100 (${acceptedCount} fixes applied)\n\n` +
+                        `Upcoming Deadlines:\n` +
+                        activeContract.obligations
+                          .map((o) => `- ${o.dueDate} | ${o.title} (${o.owner})`)
+                          .join('\n') +
+                        `\n\n(Note: Branded PDF downloaded locally—attach it to this email.)`
+                    );
+                    window.location.href = `mailto:shlokvij@gmail.com?subject=${subject}&body=${body}`;
+                  }}
+                >
+                  <Mail size={14} />
+                  <span>Email PDF &amp; Deadlines to shlokvij@gmail.com</span>
+                </button>
               </div>
             </div>
 
@@ -726,7 +783,7 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
         )}
       </div>
 
-      {/* COMPANY RULES DIALOG */}
+      {/* COMPANY KNOWLEDGE BASE & RULES DIALOG */}
       <dialog
         ref={pbDialogRef}
         className="ciq-dialog"
@@ -741,8 +798,8 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
           <div className="ciq-dialog-shell">
             <div className="ciq-dialog-header">
               <div>
-                <p className="eyebrow-tag">COMPANY RULES</p>
-                <h1 id="playbook-dialog-title">Set Your Contract Standards</h1>
+                <p className="eyebrow-tag">COMPANY KNOWLEDGE BASE</p>
+                <h1 id="playbook-dialog-title">Playbook Rules &amp; Policy Memory</h1>
               </div>
               <button
                 type="button"
@@ -806,7 +863,162 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
                     }
                   />
                 </label>
+                <label className="field-group">
+                  <span>Preferred Governing Law</span>
+                  <input
+                    type="text"
+                    value={pbDraft.preferredGoverningLaw}
+                    onChange={(e) =>
+                      setPbDraft({ ...pbDraft, preferredGoverningLaw: e.target.value })
+                    }
+                  />
+                </label>
+                <label className="field-group">
+                  <span>Finance Approval Threshold ($)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={10000}
+                    value={pbDraft.cfoApprovalThresholdUsd}
+                    onChange={(e) =>
+                      setPbDraft({
+                        ...pbDraft,
+                        cfoApprovalThresholdUsd: Number(e.target.value),
+                      })
+                    }
+                  />
+                </label>
               </div>
+
+              <div className="kb-toggles-row">
+                <label className="kb-toggle-pill">
+                  <input
+                    type="checkbox"
+                    checked={!pbDraft.allowAutoRenewal}
+                    onChange={(e) =>
+                      setPbDraft({ ...pbDraft, allowAutoRenewal: !e.target.checked })
+                    }
+                  />
+                  <span>Block Auto-Renewals</span>
+                </label>
+                <label className="kb-toggle-pill">
+                  <input
+                    type="checkbox"
+                    checked={pbDraft.requireMutualIndemnity}
+                    onChange={(e) =>
+                      setPbDraft({ ...pbDraft, requireMutualIndemnity: e.target.checked })
+                    }
+                  />
+                  <span>Require Mutual Indemnity</span>
+                </label>
+                <label className="kb-toggle-pill">
+                  <input
+                    type="checkbox"
+                    checked={pbDraft.requireTerminationForConvenience}
+                    onChange={(e) =>
+                      setPbDraft({
+                        ...pbDraft,
+                        requireTerminationForConvenience: e.target.checked,
+                      })
+                    }
+                  />
+                  <span>Require Early Exit Right</span>
+                </label>
+              </div>
+
+              <div className="kb-custom-section">
+                <p className="split-col-label">
+                  Company Knowledge Base ({(pbDraft.customRules || []).length} Custom Rules)
+                </p>
+
+                <div className="kb-rule-list">
+                  {(pbDraft.customRules || []).map((rule) => (
+                    <div key={rule.id} className="kb-rule-row">
+                      <label className="kb-rule-check">
+                        <input
+                          type="checkbox"
+                          checked={rule.enabled}
+                          onChange={(e) =>
+                            setPbDraft({
+                              ...pbDraft,
+                              customRules: (pbDraft.customRules || []).map((r) =>
+                                r.id === rule.id ? { ...r, enabled: e.target.checked } : r
+                              ),
+                            })
+                          }
+                        />
+                        <div>
+                          <strong>
+                            {rule.title} <em>({rule.riskLevel})</em>
+                          </strong>
+                          <span>
+                            Triggers on: {rule.keywords.join(', ')} · {rule.requirement}
+                          </span>
+                        </div>
+                      </label>
+                      <button
+                        type="button"
+                        className="btn-table-delete"
+                        aria-label={`Remove ${rule.title}`}
+                        onClick={() =>
+                          setPbDraft({
+                            ...pbDraft,
+                            customRules: (pbDraft.customRules || []).filter(
+                              (r) => r.id !== rule.id
+                            ),
+                          })
+                        }
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="kb-add-box">
+                  <input
+                    type="text"
+                    className="wb-input"
+                    value={newRuleTitle}
+                    onChange={(e) => setNewRuleTitle(e.target.value)}
+                    placeholder="New rule title (e.g. Ban Subcontractor Lock-In)"
+                  />
+                  <input
+                    type="text"
+                    className="wb-input"
+                    value={newRuleKeywords}
+                    onChange={(e) => setNewRuleKeywords(e.target.value)}
+                    placeholder="Trigger keywords (comma separated: subcontract, affiliate)"
+                  />
+                  <div className="kb-add-row2">
+                    <select
+                      className="wb-contract-select"
+                      value={newRuleLevel}
+                      onChange={(e) => setNewRuleLevel(e.target.value as RiskLevel)}
+                    >
+                      <option value="Critical">Critical Severity</option>
+                      <option value="High">High Severity</option>
+                      <option value="Medium">Medium Severity</option>
+                    </select>
+                    <input
+                      type="text"
+                      className="wb-input"
+                      value={newRuleReq}
+                      onChange={(e) => setNewRuleReq(e.target.value)}
+                      placeholder="Required fallback language / rule"
+                    />
+                    <button
+                      type="button"
+                      className="btn-wb-subtle"
+                      onClick={handleAddCustomRule}
+                      disabled={!newRuleTitle.trim() || !newRuleKeywords.trim()}
+                    >
+                      <Plus size={14} /> Add Rule
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               <div className="ciq-dialog-footer">
                 <button type="button" className="btn-ghost" onClick={closePlaybookDialog}>
                   Cancel
@@ -816,7 +1028,7 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
                   className="btn-wb-solid"
                   disabled={busyAction === 'playbook'}
                 >
-                  {busyAction === 'playbook' ? 'Re-checking...' : 'Save & Re-check'}
+                  {busyAction === 'playbook' ? 'Re-checking...' : 'Save Knowledge & Re-check'}
                 </button>
               </div>
             </form>

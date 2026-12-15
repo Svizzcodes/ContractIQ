@@ -140,6 +140,16 @@ export interface SampleContract {
   text: string;
 }
 
+export interface CustomPlaybookRule {
+  id: string;
+  title: string;
+  keywords: string[];
+  riskLevel: RiskLevel;
+  requirement: string;
+  guidance: string;
+  enabled: boolean;
+}
+
 export interface PlaybookConfig {
   id: string;
   name: string;
@@ -153,6 +163,7 @@ export interface PlaybookConfig {
   requireTerminationForConvenience: boolean;
   cfoApprovalThresholdUsd: number;
   gcApprovalOnCritical: boolean;
+  customRules?: CustomPlaybookRule[];
 }
 
 export interface ProviderInfo {

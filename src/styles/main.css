@@ -2883,3 +2883,322 @@ dialog.ciq-dialog::backdrop {
   font-size: 0.88rem;
   font-weight: 600;
 }
+
+/* ==========================================================================
+   SCROLL-UP PIPELINE PHASES (ABOVE 5-LAYER CLM ARCHITECTURE)
+   ========================================================================== */
+
+.scroll-phases-section {
+  position: relative;
+  padding-block: 5.5rem;
+  background: radial-gradient(circle at 50% 0%, rgba(124, 58, 237, 0.14) 0%, #090411 68%);
+  border-block-end: 1px solid var(--border-subtle);
+}
+
+.scroll-phases-stack {
+  display: grid;
+  gap: 1.25rem;
+  max-inline-size: 920px;
+  margin-inline: auto;
+  margin-block-start: 2.75rem;
+}
+
+.phase-scroll-card {
+  display: grid;
+  grid-template-columns: 185px 1fr;
+  gap: 1.75rem;
+  align-items: center;
+  padding: 1.65rem 1.9rem;
+  background: rgba(18, 9, 34, 0.88);
+  border: 1px solid rgba(178, 140, 255, 0.24);
+  border-radius: var(--radius-lg);
+  opacity: 0;
+  transform: translateY(48px);
+  transition:
+    opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.25s ease;
+}
+
+.phase-scroll-card.is-revealed {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.phase-scroll-card:hover {
+  border-color: var(--lavender);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phase-scroll-card {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .phase-scroll-card {
+    grid-template-columns: 1fr;
+    gap: 0.85rem;
+  }
+}
+
+.phase-card-left {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.phase-big-num {
+  font-family: var(--font-mono);
+  font-size: 2.05rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--lavender);
+}
+
+.phase-badge-pill {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-secondary);
+}
+
+.phase-card-body h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1.24rem;
+  color: #ffffff;
+}
+
+.phase-card-body p {
+  margin: 0;
+  font-size: 0.96rem;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+}
+
+/* ==========================================================================
+   COMPANY LEGAL KNOWLEDGE BASE MODAL
+   ========================================================================== */
+
+.kb-toggles-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-block: 1rem 1.25rem;
+}
+
+.kb-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.48rem 0.85rem;
+  background: var(--bg-obsidian);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.kb-custom-section {
+  border-block-start: 1px solid var(--border-subtle);
+  padding-block-start: 1.15rem;
+  margin-block-end: 1.15rem;
+  display: grid;
+  gap: 0.85rem;
+}
+
+.kb-rule-list {
+  display: grid;
+  gap: 0.55rem;
+  max-block-size: 190px;
+  overflow-y: auto;
+}
+
+.kb-rule-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.68rem 0.85rem;
+  background: var(--bg-obsidian);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.kb-rule-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+
+.kb-rule-check strong {
+  display: block;
+  font-size: 0.86rem;
+}
+
+.kb-rule-check em {
+  font-style: normal;
+  color: var(--lavender);
+  font-size: 0.78rem;
+}
+
+.kb-rule-check span {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+}
+
+.kb-add-box {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.85rem;
+  background: rgba(17, 8, 34, 0.7);
+  border: 1px dashed rgba(178, 140, 255, 0.35);
+  border-radius: var(--radius-sm);
+}
+
+.kb-add-row2 {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0.55rem;
+}
+
+@media (max-width: 720px) {
+  .kb-add-row2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   CONTRACTS MONETARY KPI STRIP & DEADLINES NEAREST SPOTLIGHT
+   ========================================================================== */
+
+.vault-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  margin-block-end: 1.75rem;
+}
+
+@media (max-width: 880px) {
+  .vault-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.vault-kpi-card {
+  padding: 1.15rem 1.25rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.vault-kpi-card span {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lavender);
+  margin-block-end: 0.35rem;
+}
+
+.vault-kpi-card strong {
+  display: block;
+  font-size: 1.55rem;
+  color: #ffffff;
+  margin-block-end: 0.15rem;
+}
+
+.vault-kpi-card small {
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+}
+
+.vault-kpi-card.is-warn {
+  border-color: rgba(255, 112, 42, 0.45);
+}
+
+.vault-kpi-card.is-violet {
+  border-color: rgba(124, 58, 237, 0.5);
+}
+
+.vault-kpi-card.is-ok {
+  border-color: rgba(74, 222, 128, 0.4);
+}
+
+.ledger-filtered-total {
+  margin: 0 0 1rem;
+  font-size: 0.86rem;
+  color: var(--ink-secondary);
+}
+
+.nearest-deadline-banner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 1.65rem 1.85rem;
+  margin-block-end: 2.25rem;
+  background: linear-gradient(125deg, rgba(91, 44, 214, 0.34), rgba(249, 115, 22, 0.18));
+  border: 1px solid rgba(196, 181, 253, 0.55);
+  border-radius: var(--radius-lg);
+}
+
+.nearest-banner-left {
+  flex: 1 1 380px;
+}
+
+.nearest-kicker-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #fde68a;
+  margin-block-end: 0.45rem;
+}
+
+.nearest-deadline-banner h2 {
+  margin: 0 0 0.35rem;
+  font-size: 1.38rem;
+  color: #ffffff;
+}
+
+.nearest-deadline-banner p {
+  margin: 0;
+  font-size: 0.92rem;
+  color: rgba(233, 227, 255, 0.86);
+}
+
+.nearest-banner-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  align-items: flex-end;
+}
+
+.countdown-chip {
+  display: inline-block;
+  width: fit-content;
+  margin-block: 0.25rem;
+  padding: 0.18rem 0.55rem;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: rgba(178, 140, 255, 0.16);
+  color: var(--lavender);
+}
+
+.countdown-chip.is-near {
+  background: rgba(251, 191, 36, 0.2);
+  color: #fde68a;
+}

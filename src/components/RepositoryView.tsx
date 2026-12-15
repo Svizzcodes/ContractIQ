@@ -42,11 +42,22 @@ export const RepositoryView: React.FC<RepositoryViewProps> = ({
     return true;
   });
 
+  const reviewContracts = contracts.filter(
+    (c) => c.execution.stage === 'Redlining' || c.execution.stage === 'In Review'
+  );
+  const approvalContracts = contracts.filter((c) => c.execution.stage === 'Pending Approval');
+  const executedContracts = contracts.filter((c) => c.execution.stage === 'Executed');
+
   const totalCount = Math.max(1, contracts.length);
-  const executedCount = contracts.filter((c) => c.execution.stage === 'Executed').length;
-  const approvalCount = contracts.filter((c) => c.execution.stage === 'Pending Approval').length;
-  const reviewCount = contracts.length - executedCount - approvalCount;
+  const executedCount = executedContracts.length;
+  const approvalCount = approvalContracts.length;
+  const reviewCount = reviewContracts.length;
+
   const totalValue = contracts.reduce((s, c) => s + (c.estimatedValue || 0), 0);
+  const reviewValue = reviewContracts.reduce((s, c) => s + (c.estimatedValue || 0), 0);
+  const approvalValue = approvalContracts.reduce((s, c) => s + (c.estimatedValue || 0), 0);
+  const executedValue = executedContracts.reduce((s, c) => s + (c.estimatedValue || 0), 0);
+  const filteredValue = filtered.reduce((s, c) => s + (c.estimatedValue || 0), 0);
 
   const handleQuickSignInVault = async (contract: ContractRecord) => {
     setSigningId(contract.id);
@@ -77,6 +88,29 @@ export const RepositoryView: React.FC<RepositoryViewProps> = ({
             + Review New Contract
           </button>
         </header>
+
+        <div className="vault-kpi-grid">
+          <article className="vault-kpi-card">
+            <span>Total Portfolio Value</span>
+            <strong>${totalValue.toLocaleString()}</strong>
+            <small>{contracts.length} total agreements</small>
+          </article>
+          <article className="vault-kpi-card is-warn">
+            <span>In Redlining &amp; Review</span>
+            <strong>${reviewValue.toLocaleString()}</strong>
+            <small>{reviewCount} contracts fixing traps</small>
+          </article>
+          <article className="vault-kpi-card is-violet">
+            <span>Waiting Sign-Off</span>
+            <strong>${approvalValue.toLocaleString()}</strong>
+            <small>{approvalCount} contracts awaiting lock</small>
+          </article>
+          <article className="vault-kpi-card is-ok">
+            <span>Signed &amp; Active</span>
+            <strong>${executedValue.toLocaleString()}</strong>
+            <small>{executedCount} executed contracts</small>
+          </article>
+        </div>
 
         <div className="portfolio-spectrum-wrap">
           <div className="spectrum-bar" aria-label="Contract lifecycle breakdown">
@@ -117,7 +151,7 @@ export const RepositoryView: React.FC<RepositoryViewProps> = ({
           />
 
           <div className="ledger-filter-tabs">
-            {['ALL', 'Redlining', 'Pending Approval', 'Executed'].map((st) => (
+            {['ALL', 'Redlining', 'In Review', 'Pending Approval', 'Executed'].map((st) => (
               <button
                 key={st}
                 type="button"
@@ -129,6 +163,11 @@ export const RepositoryView: React.FC<RepositoryViewProps> = ({
             ))}
           </div>
         </div>
+
+        <p className="ledger-filtered-total">
+          Showing <strong>{filtered.length}</strong> contract{filtered.length === 1 ? '' : 's'} ·{' '}
+          <strong>${filteredValue.toLocaleString()}</strong> combined value
+        </p>
 
         {/* SELF-CONTAINED CONTRACT DOSSIER INSPECTOR (STAYS INSIDE CONTRACTS, IMMEDIATELY VISIBLE) */}
         {inspectedContract && (

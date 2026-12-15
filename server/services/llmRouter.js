@@ -15,6 +15,13 @@ export function maskSecret(key) {
 const DEFAULT_CHAIN = ['gemini', 'openai', 'grok'];
 
 function buildPrompt(text, title, playbook) {
+  const activeCustom = (playbook.customRules || []).filter((r) => r.enabled);
+  const customRuleBlock = activeCustom.length
+    ? `\nCOMPANY KNOWLEDGE BASE RULES:\n${activeCustom
+        .map((r) => `- [${r.riskLevel}] ${r.title}: ${r.requirement}`)
+        .join('\n')}`
+    : '';
+
   return `You are ContractIQ's senior commercial legal analyst. Analyze this contract against the corporate playbook and return ONLY valid JSON matching the schema below.
 
 PLAYBOOK RULES:
@@ -24,6 +31,8 @@ PLAYBOOK RULES:
 - Minimum Payment Terms: Net ${playbook.minPaymentNetDays}
 - Preferred Governing Law: ${playbook.preferredGoverningLaw}
 - Max Breach Notification: ${playbook.maxBreachNotificationHours} hours
+- Mutual Indemnity Required: ${playbook.requireMutualIndemnity}
+- Termination for Convenience Required: ${playbook.requireTerminationForConvenience}${customRuleBlock}
 
 REQUIRED JSON SCHEMA:
 {

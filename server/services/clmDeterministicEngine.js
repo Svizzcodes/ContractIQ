@@ -13,6 +13,35 @@ export const DEFAULT_PLAYBOOK = {
   requireTerminationForConvenience: true,
   cfoApprovalThresholdUsd: 150000,
   gcApprovalOnCritical: true,
+  customRules: [
+    {
+      id: 'rule-ai-training',
+      title: 'Block AI Model Training on Company Data',
+      keywords: ['model training', 'anonymized derivatives', 'train ai'],
+      riskLevel: 'High',
+      requirement: 'Vendor must never retain anonymized derivatives or use Customer Data for AI training.',
+      guidance: 'Strike derivative-retention and model-training permissions.',
+      enabled: true,
+    },
+    {
+      id: 'rule-audit-rights',
+      title: 'Preserve Annual Security Audit Rights',
+      keywords: ['on-site audits are strictly prohibited', 'every twenty-four (24) months'],
+      riskLevel: 'Medium',
+      requirement: 'Customer retains annual audit rights upon 15 days notice.',
+      guidance: 'Replace 24-month restriction with annual audit access.',
+      enabled: true,
+    },
+    {
+      id: 'rule-liquidated-damages',
+      title: 'Reject Unpaid Milestone Liquidated Damages',
+      keywords: ['liquidated damages', '100% of remaining unpaid'],
+      riskLevel: 'Critical',
+      requirement: 'Termination for cause never triggers accelerated payout of undelivered milestones.',
+      guidance: 'Pay solely for accepted deliverables completed prior to termination.',
+      enabled: true,
+    },
+  ],
 };
 
 /**
@@ -363,6 +392,24 @@ function evaluateClauseAgainstPlaybook(section, idx, playbook, docType) {
     }
   }
 
+  // 10. Dynamic Company Knowledge Base Custom Rules
+  const customRules = Array.isArray(playbook.customRules) ? playbook.customRules : [];
+  for (const rule of customRules) {
+    if (!rule?.enabled || !Array.isArray(rule.keywords) || rule.keywords.length === 0) continue;
+    const hit = rule.keywords.some((kw) => kw && lower.includes(String(kw).toLowerCase().trim()));
+    if (hit && playbookStatus === 'Compliant') {
+      riskLevel = rule.riskLevel || 'High';
+      riskScore =
+        riskLevel === 'Critical' ? 88 : riskLevel === 'High' ? 76 : riskLevel === 'Medium' ? 54 : 25;
+      playbookStatus = riskLevel === 'Critical' || riskLevel === 'High' ? 'Violation' : 'Deviation';
+      ruleViolated = rule.title;
+      issueSummary = `Matched Knowledge Rule "${rule.title}": ${rule.requirement}`;
+      proposedText = `${rule.requirement}\n\n[Revised Section ${section.sectionNumber}]: ${body}`;
+      rationale = rule.guidance || `Applied company knowledge base rule: ${rule.title}.`;
+      break;
+    }
+  }
+
   const hasRedline = proposedText.trim() !== body.trim();
 
   return {
@@ -446,34 +493,62 @@ function buildApprovalMatrix(clauses, estimatedValue, docType, playbook) {
   return approvals;
 }
 
+function shortPartnerName(counterparty = '') {
+  return counterparty.split(/\s+/).slice(0, 2).join(' ') || 'Vendor';
+}
+
 function extractObligations(clauses, dates, parties, estimatedValue, docType) {
   const obligations = [];
+  const partner = shortPartnerName(parties.counterparty);
   const exp = new Date(dates.expirationDate);
   const renewalNoticeDate = new Date(exp);
   renewalNoticeDate.setDate(renewalNoticeDate.getDate() - 30);
 
+  // Near-term pre-execution / kick-off obligation derived from effective date (14 days before effectiveDate)
+  const effDate = new Date(dates.effectiveDate);
+  const kickoffCutoff = new Date(effDate);
+  kickoffCutoff.setDate(kickoffCutoff.getDate() - 14);
+  if (docType === 'MSA' || docType === 'SOW') {
+    obligations.push({
+      id: 'ob-kickoff',
+      title: `${partner} ${docType} — Pre-Launch Policy Verification`,
+      owner: 'Legal & Security Ops',
+      category: 'Onboarding Check',
+      dueDate: kickoffCutoff.toISOString().slice(0, 10),
+      sourceClause: '1',
+      description: `Complete pre-effective-date redline lock and vendor onboarding check for ${parties.counterparty} before ${dates.effectiveDate}.`,
+      status: 'pending',
+    });
+  }
+
   obligations.push({
     id: 'ob-1',
-    title: 'Non-Renewal / Amendment Cutoff Window',
+    title: `${partner} ${docType} — Non-Renewal Notice Cutoff`,
     owner: 'Legal & Procurement',
     category: 'Renewal Notice',
     dueDate: renewalNoticeDate.toISOString().slice(0, 10),
     sourceClause: clauses.find((c) => c.category === 'Auto-Renewal & Term')?.sectionNumber || '2',
-    description: `Submit written non-renewal notice or execute renewal amendment at least 30 days before ${dates.expirationDate}.`,
+    description: `Submit written non-renewal notice or execute renewal amendment for ${parties.counterparty} at least 30 days before ${dates.expirationDate}.`,
     status: 'pending',
   });
 
   if (estimatedValue > 0) {
     const payDate = new Date(dates.effectiveDate);
     payDate.setDate(payDate.getDate() + 30);
+    const payLabel =
+      docType === 'SOW'
+        ? `${partner} — Staging Milestone Billing ($${estimatedValue.toLocaleString()})`
+        : docType === 'DPA'
+          ? `${partner} — Annual DPA Platform Fee ($${estimatedValue.toLocaleString()})`
+          : `${partner} — Subscription Invoice Due ($${estimatedValue.toLocaleString()})`;
     obligations.push({
       id: 'ob-2',
-      title: `Initial Invoice Settlement ($${estimatedValue.toLocaleString()})`,
+      title: payLabel,
       owner: 'Accounts Payable',
       category: 'Payment',
       dueDate: payDate.toISOString().slice(0, 10),
-      sourceClause: clauses.find((c) => c.category === 'Payment & Invoicing')?.sectionNumber || '3',
-      description: `Verify invoice against milestone / subscription schedule and settle undisputed balance with ${parties.counterparty}.`,
+      sourceClause: clauses.find((c) => c.category === 'Payment & Invoicing')?.sectionNumber || '1',
+      description: `Verify invoice terms against milestone / Net-30 schedule and settle approved balance with ${parties.counterparty}.`,
       status: 'pending',
     });
   }
@@ -484,12 +559,12 @@ function extractObligations(clauses, dates, parties, estimatedValue, docType) {
     auditDate.setMonth(auditDate.getMonth() + 3);
     obligations.push({
       id: 'ob-3',
-      title: 'Annual SOC 2 Type II / Security Attestation Collection',
+      title: `${partner} — SOC 2 & Subprocessor Attestation`,
       owner: 'InfoSec Compliance',
       category: 'Compliance',
       dueDate: auditDate.toISOString().slice(0, 10),
       sourceClause: secClause?.sectionNumber || '6',
-      description: `Collect annual SOC 2 Type II attestation and verify subprocessor register for ${parties.counterparty}.`,
+      description: `Collect SOC 2 Type II report and confirm subprocessor change notifications for ${parties.counterparty}.`,
       status: 'pending',
     });
   }
@@ -500,12 +575,12 @@ function extractObligations(clauses, dates, parties, estimatedValue, docType) {
     qbrDate.setMonth(qbrDate.getMonth() + 6);
     obligations.push({
       id: 'ob-4',
-      title: 'Mid-Term SLA Uptime & Service Credit Audit',
+      title: `${partner} — SLA & Acceptance Review`,
       owner: 'Vendor Management',
       category: 'SLA Reporting',
       dueDate: qbrDate.toISOString().slice(0, 10),
       sourceClause: slaClause.sectionNumber,
-      description: 'Reconcile monthly availability telemetry against guaranteed SLA threshold and claim applicable service credits.',
+      description: `Reconcile availability / deliverable metrics for ${parties.counterparty} and claim service credits if thresholds slipped.`,
       status: 'pending',
     });
   }

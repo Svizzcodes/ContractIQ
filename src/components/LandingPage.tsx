@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUpRight,
@@ -122,6 +122,44 @@ const SPLIT_CASES = [
   },
 ];
 
+const PIPELINE_PHASES = [
+  {
+    num: '01',
+    title: 'Intake & Document Fingerprint',
+    whatWeDid:
+      'Reads PDF, Word (.docx), or pasted text, detects document type (MSA/NDA/DPA/SOW), pulls parties & dollar value, and stamps a tamper-evident SHA-256 hash.',
+    badge: 'Phase 01 · Ingestion',
+  },
+  {
+    num: '02',
+    title: 'Structured Clause Extraction',
+    whatWeDid:
+      'Splits long legal text into clean numbered sections and classifies each clause by topic—Liability, Indemnity, Renewal, Privacy, Payment, or IP.',
+    badge: 'Phase 02 · Segmentation',
+  },
+  {
+    num: '03',
+    title: 'Playbook & Knowledge Audit',
+    whatWeDid:
+      'Scores every clause (0–100) against your Company Rules & growing Legal Knowledge Base, surfacing hidden traps and missing mandatory protections.',
+    badge: 'Phase 03 · Policy Check',
+  },
+  {
+    num: '04',
+    title: 'Safer Rewrite & Live Risk Drop',
+    whatWeDid:
+      'Drafts balanced replacement clauses with exact word-level diffs so you can accept or edit fixes and watch your contract risk score drop in real time.',
+    badge: 'Phase 04 · Redline Diff',
+  },
+  {
+    num: '05',
+    title: 'Sign-Off, Purple PDF & Deadlines',
+    whatWeDid:
+      'Records your final approval, exports a styled multi-page Purple Branded PDF Dossier, archives the agreement in Contracts, and locks renewal dates in Deadlines.',
+    badge: 'Phase 05 · End Goal',
+  },
+] as const;
+
 const StageSchematic: React.FC<{ id: string }> = ({ id }) => {
   if (id === 'ingest') {
     return (
@@ -199,6 +237,32 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [hoveredStream, setHoveredStream] = useState<string>('policy');
   const [activeStageIdx, setActiveStageIdx] = useState<number>(0);
   const [activeSplitId, setActiveSplitId] = useState<string>('renewal');
+  const [revealedPhases, setRevealedPhases] = useState<Record<number, boolean>>({});
+  const phaseRefs = useRef<Array<HTMLElement | null>>([]);
+
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') {
+      setRevealedPhases({ 0: true, 1: true, 2: true, 3: true, 4: true });
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const idx = Number((entry.target as HTMLElement).dataset.phaseIdx);
+            if (!Number.isNaN(idx)) {
+              setRevealedPhases((prev) => (prev[idx] ? prev : { ...prev, [idx]: true }));
+            }
+          }
+        });
+      },
+      { threshold: 0.18, rootMargin: '0px 0px -40px 0px' }
+    );
+    phaseRefs.current.forEach((el) => {
+      if (el) observer.observe(el);
+    });
+    return () => observer.disconnect();
+  }, []);
 
   const activeStreamObj =
     CONVERGE_STREAMS.find((s) => s.id === hoveredStream) || CONVERGE_STREAMS[2];
@@ -382,6 +446,44 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <span className="stream-num">{activeStreamObj.num}</span>
             <strong>{activeStreamObj.label}:</strong>
             <span>{activeStreamObj.detail}</span>
+          </div>
+        </div>
+      </section>
+
+      {/* ====================================================================
+          SECTION 2B: SCROLL-UP PIPELINE PHASES (ONE BY ONE REVEAL)
+         ==================================================================== */}
+      <section className="scroll-phases-section">
+        <div className="container scroll-phases-inner">
+          <div className="arch-head-center">
+            <p className="tag-lavender">HOW EACH PHASE WORKS</p>
+            <h2>
+              Five sequential phases—built to finish cleanly, step by{' '}
+              <em className="serif-accent">step.</em>
+            </h2>
+          </div>
+
+          <div className="scroll-phases-stack">
+            {PIPELINE_PHASES.map((phase, idx) => (
+              <article
+                key={phase.num}
+                ref={(el) => {
+                  phaseRefs.current[idx] = el;
+                }}
+                data-phase-idx={idx}
+                style={{ transitionDelay: `${idx * 70}ms` }}
+                className={`phase-scroll-card ${revealedPhases[idx] ? 'is-revealed' : ''}`}
+              >
+                <div className="phase-card-left">
+                  <span className="phase-big-num">{phase.num}</span>
+                  <span className="phase-badge-pill">{phase.badge}</span>
+                </div>
+                <div className="phase-card-body">
+                  <h3>{phase.title}</h3>
+                  <p>{phase.whatWeDid}</p>
+                </div>
+              </article>
+            ))}
           </div>
         </div>
       </section>

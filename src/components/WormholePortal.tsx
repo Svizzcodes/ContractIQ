@@ -51,12 +51,13 @@ export const WormholePortal: React.FC<WormholePortalProps> = ({ onEnter }) => {
     };
     window.addEventListener('resize', onResize, { passive: true });
 
-    const stars = Array.from({ length: 85 }, () => ({
+    const stars = Array.from({ length: 140 }, () => ({
       x: Math.random(),
-      y: Math.random() * 0.78,
-      r: Math.random() * 1.4 + 0.4,
-      a: Math.random() * 0.42 + 0.12,
+      y: Math.random() * 0.86,
+      r: Math.random() * 1.7 + 0.65,
+      a: Math.random() * 0.52 + 0.36,
       twinkle: Math.random() * Math.PI * 2,
+      bright: Math.random() > 0.78,
     }));
 
     const vortexArms = 4;
@@ -97,17 +98,10 @@ export const WormholePortal: React.FC<WormholePortalProps> = ({ onEnter }) => {
         ctx.stroke();
       }
 
-      // Pinpoint deep space stars
-      for (const s of stars) {
-        const alpha = s.a * (0.7 + 0.3 * Math.sin(t * 1.3 + s.twinkle));
-        ctx.fillStyle = `rgba(233, 227, 255, ${alpha.toFixed(2)})`;
-        ctx.fillRect(s.x * width, s.y * height, s.r, s.r);
-      }
-
       const cx = width * 0.5;
-      const cy = height * 0.92;
-      const rxBase = Math.min(width * 0.62, 820) * warpFactor;
-      const ryBase = Math.min(height * 0.54, 480) * warpFactor;
+      const cy = height * 0.95;
+      const rxBase = Math.min(width * 0.52, 650) * warpFactor;
+      const ryBase = Math.min(height * 0.42, 380) * warpFactor;
 
       // 1. Velvety Lovable-style multi-stop blurred color bloom (blue-violet -> hot pink -> orange)
       ctx.save();
@@ -180,9 +174,31 @@ export const WormholePortal: React.FC<WormholePortalProps> = ({ onEnter }) => {
         }
 
         ctx.strokeStyle = armGrad;
-        ctx.lineWidth = 48;
+        ctx.lineWidth = 40;
         ctx.lineCap = 'round';
         ctx.stroke();
+      }
+      ctx.restore();
+
+      // 2.5 Deep space stars rendered above blooms so night sky & edge stars remain crisp
+      ctx.save();
+      for (const s of stars) {
+        const sx = s.x * width;
+        const sy = s.y * height;
+        const twinkle = 0.68 + 0.32 * Math.sin(t * 1.35 + s.twinkle);
+        const alpha = Math.min(0.95, s.a * twinkle);
+        ctx.fillStyle = s.bright
+          ? `rgba(248, 245, 255, ${alpha.toFixed(2)})`
+          : `rgba(224, 214, 255, ${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, s.r * 0.65, 0, Math.PI * 2);
+        ctx.fill();
+        if (s.bright) {
+          ctx.fillStyle = `rgba(216, 198, 255, ${(alpha * 0.25).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, s.r * 1.85, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       ctx.restore();
 
@@ -240,7 +256,7 @@ export const WormholePortal: React.FC<WormholePortalProps> = ({ onEnter }) => {
 
       <div className="wormhole-center-stage">
         <div className="wormhole-logo">
-          <BrandMark size={54} />
+          <BrandMark size={46} />
         </div>
 
         <p className="wormhole-headline">
@@ -255,7 +271,7 @@ export const WormholePortal: React.FC<WormholePortalProps> = ({ onEnter }) => {
           onClick={triggerEnter}
         >
           <span>Enter ContractIQ</span>
-          <ArrowRight size={20} aria-hidden="true" />
+          <ArrowRight size={18} aria-hidden="true" />
         </button>
 
         <span className="wormhole-key-hint">Press Enter or click to launch</span>

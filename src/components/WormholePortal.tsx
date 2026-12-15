@@ -99,46 +99,46 @@ export const WormholePortal: React.FC<WormholePortalProps> = ({ onEnter }) => {
       }
 
       const cx = width * 0.5;
-      const cy = height * 0.965;
-      const rxBase = Math.min(width * 0.5, 610) * warpFactor;
-      const ryBase = Math.min(height * 0.39, 345) * warpFactor;
+      const cy = height * 1.015;
+      const rxBase = Math.min(width * 0.56, 700) * warpFactor;
+      const ryBase = Math.min(height * 0.4, 360) * warpFactor;
 
-      // 1. Velvety Lovable-style multi-stop blurred color bloom (contained so upper sky stays deep black)
+      // 1. Velvety Lovable-style multi-stop blurred color bloom (wide horizontally, low vertically so sky stays black)
       ctx.save();
-      ctx.filter = 'blur(46px)';
+      ctx.filter = 'blur(48px)';
 
       const leftBloom = ctx.createRadialGradient(
-        cx - rxBase * 0.32,
-        cy - ryBase * 0.32,
+        cx - rxBase * 0.34,
+        cy - ryBase * 0.22,
         10,
-        cx - rxBase * 0.2,
-        cy - ryBase * 0.14,
-        rxBase * 0.68
+        cx - rxBase * 0.22,
+        cy - ryBase * 0.08,
+        rxBase * 0.62
       );
-      leftBloom.addColorStop(0, 'rgba(79, 70, 229, 0.76)');
+      leftBloom.addColorStop(0, 'rgba(79, 70, 229, 0.78)');
       leftBloom.addColorStop(0.42, 'rgba(124, 58, 237, 0.58)');
       leftBloom.addColorStop(0.75, 'rgba(219, 39, 119, 0.2)');
       leftBloom.addColorStop(1, 'rgba(3, 1, 6, 0)');
       ctx.fillStyle = leftBloom;
       ctx.beginPath();
-      ctx.arc(cx - rxBase * 0.2, cy - ryBase * 0.14, rxBase * 0.68, 0, Math.PI * 2);
+      ctx.arc(cx - rxBase * 0.22, cy - ryBase * 0.08, rxBase * 0.62, 0, Math.PI * 2);
       ctx.fill();
 
       const rightBloom = ctx.createRadialGradient(
-        cx + rxBase * 0.3,
-        cy - ryBase * 0.3,
+        cx + rxBase * 0.32,
+        cy - ryBase * 0.2,
         10,
-        cx + rxBase * 0.18,
-        cy - ryBase * 0.12,
-        rxBase * 0.66
+        cx + rxBase * 0.2,
+        cy - ryBase * 0.06,
+        rxBase * 0.6
       );
-      rightBloom.addColorStop(0, 'rgba(249, 115, 22, 0.84)');
+      rightBloom.addColorStop(0, 'rgba(249, 115, 22, 0.85)');
       rightBloom.addColorStop(0.42, 'rgba(236, 72, 153, 0.62)');
       rightBloom.addColorStop(0.74, 'rgba(124, 58, 237, 0.18)');
       rightBloom.addColorStop(1, 'rgba(3, 1, 6, 0)');
       ctx.fillStyle = rightBloom;
       ctx.beginPath();
-      ctx.arc(cx + rxBase * 0.18, cy - ryBase * 0.12, rxBase * 0.66, 0, Math.PI * 2);
+      ctx.arc(cx + rxBase * 0.2, cy - ryBase * 0.06, rxBase * 0.6, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
@@ -174,7 +174,7 @@ export const WormholePortal: React.FC<WormholePortalProps> = ({ onEnter }) => {
         }
 
         ctx.strokeStyle = armGrad;
-        ctx.lineWidth = 36;
+        ctx.lineWidth = 42;
         ctx.lineCap = 'round';
         ctx.stroke();
       }

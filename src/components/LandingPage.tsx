@@ -652,10 +652,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <div className="container prism-grid">
           <div className="prism-stat-col">
             <p className="tag-lavender">WHY STRUCTURED CLM MATTERS</p>
-            <div className="prism-big-figure">73%</div>
+            <div className="prism-big-figure">0→5</div>
             <p className="prism-figure-caption">
-              of commercial disputes and silent margin loss come from unreviewed fallback language,
-              uncapped indemnities, and missed auto-renewal deadlines.
+              Five deterministic governance stages anchor every review to clause-level evidence, your
+              company rules, and extracted contract deadlines—never ungrounded chat guesses.
             </p>
           </div>
 

@@ -1,5 +1,8 @@
 import {
+  buildApprovalMatrix,
+  calculateOverallRisk,
   computeWordDiff,
+  extractObligations,
   runDeterministicCLMPipeline,
   DEFAULT_PLAYBOOK,
 } from './clmDeterministicEngine.js';
@@ -22,7 +25,8 @@ function buildPrompt(text, title, playbook) {
         .join('\n')}`
     : '';
 
-  return `You are ContractIQ's senior commercial legal analyst. Analyze this contract against the corporate playbook and return ONLY valid JSON matching the schema below.
+  return `You are ContractIQ's senior commercial legal analyst. Analyze this input carefully.
+If the input is NOT a legal contract or commercial agreement (for example: a casual email, chat note, or grocery list), set "isLikelyContract": false and "clauses": [].
 
 PLAYBOOK RULES:
 - Name: ${playbook.name}
@@ -36,13 +40,27 @@ PLAYBOOK RULES:
 
 REQUIRED JSON SCHEMA:
 {
+  "isLikelyContract": boolean,
   "title": "string",
-  "docType": "MSA | NDA | DPA | SOW | License | Commercial Agreement",
+  "docType": "MSA | NDA | DPA | SOW | Amendment | License | Commercial Agreement | Non-Contract",
   "counterparty": "string",
   "estimatedValue": number,
   "governingLaw": "string",
+  "effectiveDate": "YYYY-MM-DD or Not Specified",
+  "expirationDate": "YYYY-MM-DD or Not Specified",
+  "termMonths": number,
   "executiveSummary": "2-3 crisp sentences summarizing risk and key deviations",
   "missingClauses": ["string"],
+  "obligations": [
+    {
+      "title": "string",
+      "owner": "string",
+      "category": "Renewal Notice | Payment | Compliance | SLA Reporting",
+      "dueDate": "YYYY-MM-DD",
+      "sourceClause": "string",
+      "description": "string"
+    }
+  ],
   "clauses": [
     {
       "sectionNumber": "string",
@@ -60,7 +78,7 @@ REQUIRED JSON SCHEMA:
   ]
 }
 
-CONTRACT TITLE: ${title || 'Uploaded Agreement'}
+CONTRACT TITLE: ${title || 'Uploaded Document'}
 CONTRACT TEXT:
 ${text.slice(0, 14000)}`;
 }
@@ -180,7 +198,7 @@ export async function runWithFallback({
         httpCode: null,
         latencyMs: 0,
         detail: apiKey.includes('...')
-          ? 'Masked placeholder key detected (paste full secret key to activate)'
+          ? 'Masked placeholder key detected'
           : 'No API key configured',
       });
       continue;
@@ -208,6 +226,32 @@ export async function runWithFallback({
       }
 
       const latencyMs = Date.now() - started;
+
+      if (llmJson && llmJson.isLikelyContract === false) {
+        trace.push({
+          provider: providerId,
+          model: cfg.model,
+          status: 'succeeded',
+          httpCode: 200,
+          latencyMs,
+          detail: `Non-contract input flagged by ${providerId}`,
+        });
+        return {
+          ...baseline,
+          docType: 'Non-Contract',
+          isLikelyContract: false,
+          confidence: 'Low',
+          confidenceWarning: llmJson.executiveSummary || 'LLM flagged input as non-contract text.',
+          overallRiskScore: 0,
+          riskGrade: 'Unclassified',
+          approvals: [],
+          obligations: [],
+          activeProvider: providerId,
+          activeModel: cfg.model,
+          providerTrace: trace,
+        };
+      }
+
       if (llmJson && Array.isArray(llmJson.clauses) && llmJson.clauses.length > 0) {
         trace.push({
           provider: providerId,
@@ -240,22 +284,73 @@ export async function runWithFallback({
           };
         });
 
+        const llmDates = {
+          effectiveDate: /^\d{4}-\d{2}-\d{2}$/.test(llmJson.effectiveDate || '')
+            ? llmJson.effectiveDate
+            : baseline.dates.effectiveDate,
+          expirationDate: /^\d{4}-\d{2}-\d{2}$/.test(llmJson.expirationDate || '')
+            ? llmJson.expirationDate
+            : baseline.dates.expirationDate,
+          termMonths: typeof llmJson.termMonths === 'number' && llmJson.termMonths > 0
+            ? llmJson.termMonths
+            : baseline.dates.termMonths,
+        };
+        const llmValue =
+          typeof llmJson.estimatedValue === 'number' && llmJson.estimatedValue > 0
+            ? llmJson.estimatedValue
+            : baseline.estimatedValue;
+        const llmParties = {
+          customer: baseline.parties.customer,
+          counterparty: llmJson.counterparty || baseline.parties.counterparty,
+        };
+        const llmDocType = llmJson.docType || baseline.docType;
+        const llmMissing = Array.isArray(llmJson.missingClauses)
+          ? llmJson.missingClauses
+          : baseline.missingClauses;
+
+        // Drive score, approvals, and obligations directly from LLM output
+        const llmRiskScore = calculateOverallRisk(mergedClauses, llmMissing);
+        const llmRiskGrade =
+          llmRiskScore >= 80 ? 'Critical' : llmRiskScore >= 60 ? 'High' : llmRiskScore >= 38 ? 'Moderate' : 'Low';
+        const llmApprovals = buildApprovalMatrix(mergedClauses, llmValue, llmDocType, playbook);
+        const llmObligations =
+          Array.isArray(llmJson.obligations) && llmJson.obligations.length > 0
+            ? llmJson.obligations.map((ob, idx) => ({
+                id: `ob-${idx + 1}`,
+                title: ob.title || 'Contract Obligation',
+                owner: ob.owner || 'Legal & Procurement',
+                category: ob.category || 'Compliance',
+                dueDate: /^\d{4}-\d{2}-\d{2}$/.test(ob.dueDate || '')
+                  ? ob.dueDate
+                  : llmDates.expirationDate,
+                sourceClause: String(ob.sourceClause || '1'),
+                description: ob.description || '',
+                status: 'pending',
+              }))
+            : extractObligations(mergedClauses, llmDates, llmParties, llmValue, llmDocType, text);
+
+        const pendingRedlines = mergedClauses.filter((c) => c.redlineStatus === 'pending').length;
+
         return {
           ...baseline,
           title: llmJson.title || baseline.title,
-          docType: llmJson.docType || baseline.docType,
-          parties: {
-            customer: baseline.parties.customer,
-            counterparty: llmJson.counterparty || baseline.parties.counterparty,
-          },
-          estimatedValue:
-            typeof llmJson.estimatedValue === 'number' && llmJson.estimatedValue > 0
-              ? llmJson.estimatedValue
-              : baseline.estimatedValue,
+          docType: llmDocType,
+          isLikelyContract: true,
+          parties: llmParties,
+          dates: llmDates,
+          estimatedValue: llmValue,
           governingLaw: llmJson.governingLaw || baseline.governingLaw,
           executiveSummary: llmJson.executiveSummary || baseline.executiveSummary,
-          missingClauses: Array.isArray(llmJson.missingClauses) ? llmJson.missingClauses : baseline.missingClauses,
+          missingClauses: llmMissing,
           clauses: mergedClauses,
+          overallRiskScore: llmRiskScore,
+          riskGrade: llmRiskGrade,
+          approvals: llmApprovals,
+          obligations: llmObligations,
+          execution: {
+            ...baseline.execution,
+            stage: pendingRedlines > 0 ? 'Redlining' : 'Pending Approval',
+          },
           activeProvider: providerId,
           activeModel: cfg.model,
           providerTrace: trace,
@@ -282,7 +377,6 @@ export async function runWithFallback({
     }
   }
 
-  // Tier 4 fallback: Deterministic Legal Engine
   trace.push({
     provider: 'deterministic',
     model: 'ContractIQ-RuleEngine-v4',

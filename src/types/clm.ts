@@ -90,6 +90,9 @@ export interface ContractRecord {
   rawText: string;
   title: string;
   docType: string;
+  isLikelyContract?: boolean;
+  confidence?: string;
+  confidenceWarning?: string | null;
   parties: {
     customer: string;
     counterparty: string;
@@ -135,6 +138,9 @@ export interface SampleContract {
   id: string;
   title: string;
   docType: string;
+  isLikelyContract?: boolean;
+  confidence?: string;
+  confidenceWarning?: string | null;
   counterparty: string;
   estimatedValue: number;
   summaryHint: string;
@@ -186,6 +192,36 @@ export interface ProviderSummary {
     model: string;
     alwaysAvailable: boolean;
   };
+}
+
+export interface MigrationAssessmentItem {
+  title: string;
+  sha256Prefix: string;
+  readiness: 'ready' | 'fixable' | 'needs_review' | 'duplicate';
+  isDuplicate: boolean;
+  orphanedParent: boolean;
+  missingFields: string[];
+  docType: string;
+  counterparty: string;
+  estimatedValue: number;
+  riskScore: number;
+  deadlinesCount?: number;
+  summary: string;
+  text: string;
+  docTypeOverride?: string;
+}
+
+export interface MigrationAssessmentReport {
+  assessedAt: string;
+  summary: {
+    total: number;
+    ready: number;
+    fixable: number;
+    needsReview: number;
+    duplicates: number;
+    orphanedParents: number;
+  };
+  items: MigrationAssessmentItem[];
 }
 
 export interface ProviderTestResult {

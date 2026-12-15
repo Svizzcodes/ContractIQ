@@ -1,6 +1,7 @@
 import type {
   ApprovalStatus,
   ContractRecord,
+  MigrationAssessmentReport,
   ObligationItem,
   ObligationStatus,
   PlaybookConfig,
@@ -54,6 +55,12 @@ export const api = {
     request<ContractRecord>('/api/pipeline/run', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+
+  assessMigration: (items: Array<{ title: string; text: string; docTypeOverride?: string }>) =>
+    request<MigrationAssessmentReport>('/api/migration/assess', {
+      method: 'POST',
+      body: JSON.stringify({ items }),
     }),
 
   rerunContract: (id: string) =>

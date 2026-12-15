@@ -3454,3 +3454,116 @@ dialog.ciq-dialog::backdrop {
   font-size: 0.82rem;
   color: var(--ink-secondary);
 }
+
+.low-confidence-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+  padding: 1rem 1.15rem;
+  margin-block-end: 1.25rem;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-radius: var(--radius-md);
+  color: #fde68a;
+}
+
+.low-confidence-alert p {
+  margin: 0.2rem 0 0;
+  font-size: 0.86rem;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.missing-fields-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-block-start: 0.45rem;
+}
+
+.missing-field-chip {
+  padding: 0.16rem 0.5rem;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: #fde68a;
+}
+
+.missing-field-chip.is-orphan {
+  background: rgba(255, 123, 123, 0.16);
+  border-color: rgba(255, 123, 123, 0.4);
+  color: #ffa6a6;
+}
+
+/* KNOWLEDGE GRAPH DIALOG */
+
+.ciq-graph-dialog {
+  inline-size: min(940px, 94vw);
+}
+
+.kg-legend-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.15rem;
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+  margin-block-end: 0.85rem;
+}
+
+.kg-legend-bar span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.kg-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.kg-dot.dot-root { background: #5B2CD6; border: 1.5px solid #E9E3FF; }
+.kg-dot.dot-core { background: #160B2E; border: 1.5px solid #A78BFA; }
+.kg-dot.dot-custom { background: #2A124C; border: 1.5px solid #F97316; }
+.kg-dot.dot-clause { background: #2E1128; border: 1.5px solid #FB7185; }
+.kg-dot.dot-fixed { background: #112E22; border: 1.5px solid #4ADE80; }
+
+.kg-canvas-wrap {
+  background: #070310;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  margin-block-end: 1rem;
+}
+
+.kg-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.kg-detail-bar {
+  padding: 0.95rem 1.1rem;
+  background: var(--bg-obsidian);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.kg-detail-bar strong {
+  color: #ffffff;
+  margin-inline-end: 0.65rem;
+}
+
+.kg-detail-sub {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--lavender);
+}
+
+.kg-detail-bar p {
+  margin: 0.35rem 0 0;
+  font-size: 0.86rem;
+  color: var(--ink-secondary);
+}

@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   Database,
@@ -11,7 +12,11 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { StudioAuraCanvas } from './StudioAuraCanvas';
-import type { ContractRecord, RouteView } from '../types/clm';
+import type {
+  ContractRecord,
+  MigrationAssessmentReport,
+  RouteView,
+} from '../types/clm';
 
 interface MigrationViewProps {
   contracts: ContractRecord[];
@@ -19,173 +24,171 @@ interface MigrationViewProps {
   onNavigate: (view: RouteView) => void;
 }
 
-interface MigrationBatchResult {
-  title: string;
-  status: 'migrated' | 'duplicate_skipped' | 'error';
-  detail: string;
-  value: number;
-  riskScore?: number;
-  deadlinesAdded: number;
-}
-
 const MIGRATION_STEPS = [
   {
     num: '01',
-    title: 'Bulk Collect',
-    desc: 'Pull scattered PDFs and Word files out of Google Drive, SharePoint, email threads, and legacy shared folders.',
+    title: 'SHA-256 Dedupe',
+    desc: 'Computes full-text normalized SHA-256 digests against both Vault records and the incoming batch so duplicate PDFs are caught instantly.',
   },
   {
     num: '02',
-    title: 'Deduplicate & Hash',
-    desc: 'Every file is fingerprinted (SHA-256) so duplicate versions never pollute your clean CLM repository.',
+    title: 'Orphaned Amendment Check',
+    desc: 'Detects SOWs, DPAs, or Addendums referencing a Master Services Agreement that is missing from your repository.',
   },
   {
     num: '03',
-    title: 'Retroactive Trap Audit',
-    desc: 'Even old signed agreements are scored against your Company Knowledge Base to flag hidden renewals.',
+    title: 'Missing-Field Audit',
+    desc: 'Surfaces missing Effective Dates, Term Lengths, Monetary Values, or Governing Law before dirty records enter CLM.',
   },
   {
     num: '04',
-    title: 'Populate Vault & Radar',
-    desc: 'Automatically pushes clean metadata into Contracts and schedules every extracted expiry onto Deadlines.',
+    title: 'Readiness Triage & Commit',
+    desc: 'Classifies every legacy file into Ready, Fixable, Needs Review, or Duplicate—and commits clean docs directly to Contracts.',
   },
 ];
 
-const SAMPLE_LEGACY_ARCHIVE = [
+const LEGACY_SAMPLE_BATCH = [
   {
-    title: 'Legacy Cloud Backup SLA (Drive Archive 2025)',
-    docType: 'MSA',
-    text: `LEGACY MASTER CLOUD BACKUP AGREEMENT
-Entered into as of January 15, 2027 between ContractIQ Holdings Corp. ("Customer") and VaultKeep Archival Corp. ("Vendor") for $95,000 USD annual fees.
-
-1. AUTO-RENEWAL
-Contract stays active year after year for successive 12-month periods with an 8% annual rate increase unless terminated 90 calendar days prior.
-
-2. LIMITATION OF LIABILITY
-Vendor liability is limited to $5,000 total, whereas Customer liability is unlimited.
-
-3. SECURITY NOTICE
-Vendor will notify Customer of any security breach within 14 business days.`,
-  },
-  {
-    title: 'Legacy Logistics Fulfillment SOW (Email Export)',
-    docType: 'SOW',
-    text: `STATEMENT OF WORK NO. 09
-Entered into as of February 18, 2027 between ContractIQ Holdings Corp. and RapidRoute Freight Systems Inc. ($165,000 fixed value).
+    title: 'Legacy Horizon Data Hosting MSA (2024 Drive)',
+    docTypeOverride: 'MSA',
+    text: `MASTER SERVICES AGREEMENT
+Entered into as of 3 March 2024 between ContractIQ Holdings Corp. and Horizon Cloud Systems Inc. for USD 120,000 per year for an initial subscription term of 36 months.
 
 1. PAYMENT TERMS
-Invoices are payable Net 10 days from issuance. Vendor may suspend services immediately without notice.
+Invoices are due Net 30 days from receipt.
 
-2. ACCEPTANCE AND TERMINATION
-Failure to reject deliverables within 5 calendar days constitutes deemed acceptance. Customer remains obligated for 100% of remaining unpaid milestones as liquidated damages.`,
+2. LIMITATION OF LIABILITY
+Each party's aggregate liability shall not exceed twelve (12) months of fees.
+
+3. GOVERNING LAW
+Governed by the laws of the State of Delaware.`,
+  },
+  {
+    title: 'Orphaned Vertex AI Data Addendum (No Parent MSA)',
+    docTypeOverride: 'DPA',
+    text: `DATA PROCESSING ADDENDUM (DPA)
+This Data Processing Addendum forms part of the Master Services Agreement between ContractIQ Holdings Corp. and Vertex Analytics GmbH.
+
+1. SECURITY INCIDENT NOTIFICATION
+Processor shall notify Controller within 30 days of confirming a security breach, and may train ML models on Customer Data.`,
+  },
+  {
+    title: 'Incomplete Legacy Vendor Draft (Missing Dates & Law)',
+    docTypeOverride: 'SOW',
+    text: `STATEMENT OF WORK NO. 11
+Between ContractIQ Holdings Corp. and Keystone Delivery Partners LLC for $85,000 fixed fee.
+
+1. PAYMENT TERMS
+Invoices are due within 7 days of issuance with 3% monthly interest.`,
+  },
+  {
+    title: 'Team Lunch Note (Non-Contract Noise File)',
+    text: `Hey team, let's grab lunch tomorrow around 1:15 PM near the main cafe. Let me know if anyone prefers Thai food instead.`,
   },
 ];
 
 export const MigrationView: React.FC<MigrationViewProps> = ({
-  contracts,
   onContractCreated,
   onNavigate,
 }) => {
   const [activeStep, setActiveStep] = useState<number>(0);
-  const [migrating, setMigrating] = useState(false);
-  const [results, setResults] = useState<MigrationBatchResult[]>([]);
+  const [assessing, setAssessing] = useState(false);
+  const [committing, setCommitting] = useState(false);
+  const [report, setReport] = useState<MigrationAssessmentReport | null>(null);
+  const [committedCount, setCommittedCount] = useState<number>(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const normalizeDigestHint = (text: string) =>
-    text.trim().slice(0, 120).toLowerCase();
-
-  const runBatchItems = async (
+  const runReadinessAssessment = async (
     items: Array<{ title: string; text: string; docTypeOverride?: string }>
   ) => {
-    setMigrating(true);
-    const nextResults: MigrationBatchResult[] = [];
-    const existingPrefixes = new Set(
-      contracts.map((c) => normalizeDigestHint(c.rawText || c.title))
-    );
-
+    setAssessing(true);
+    setCommittedCount(0);
     try {
-      for (const item of items) {
-        const hint = normalizeDigestHint(item.text);
-        if (existingPrefixes.has(hint)) {
-          nextResults.push({
-            title: item.title,
-            status: 'duplicate_skipped',
-            detail: 'Duplicate document fingerprint already present in Contracts Vault.',
-            value: 0,
-            deadlinesAdded: 0,
-          });
-          continue;
-        }
-        try {
-          const created = await api.runPipeline({
-            title: item.title,
-            text: item.text,
-            docTypeOverride: item.docTypeOverride,
-          });
-          existingPrefixes.add(hint);
-          onContractCreated(created);
-          nextResults.push({
-            title: created.title,
-            status: 'migrated',
-            detail: `${created.docType} indexed · ${created.clauses.filter((cl) => cl.redlineStatus !== 'not_needed').length} traps surfaced`,
-            value: created.estimatedValue || 0,
-            riskScore: created.overallRiskScore,
-            deadlinesAdded: created.obligations.length,
-          });
-        } catch (err) {
-          nextResults.push({
-            title: item.title,
-            status: 'error',
-            detail: err instanceof Error ? err.message : 'Migration failed',
-            value: 0,
-            deadlinesAdded: 0,
-          });
-        }
-      }
-      setResults(nextResults);
+      const res = await api.assessMigration(items);
+      setReport(res);
     } finally {
-      setMigrating(false);
+      setAssessing(false);
     }
   };
 
   const handleMultiFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
-    setMigrating(true);
-    const extractedItems: Array<{ title: string; text: string }> = [];
-    const failedItems: MigrationBatchResult[] = [];
+    setAssessing(true);
+    const items: Array<{ title: string; text: string }> = [];
 
     for (const file of files) {
       try {
         const res = await api.extractFile(file);
-        extractedItems.push({
+        items.push({
           title: file.name.replace(/\.[^.]+$/, ''),
           text: res.text,
         });
-      } catch (err) {
-        failedItems.push({
+      } catch {
+        items.push({
           title: file.name,
-          status: 'error',
-          detail: err instanceof Error ? err.message : 'Could not parse file',
-          value: 0,
-          deadlinesAdded: 0,
+          text: 'Unreadable file content',
         });
       }
     }
 
-    if (extractedItems.length) {
-      await runBatchItems(extractedItems);
+    if (items.length) {
+      await runReadinessAssessment(items);
     }
-    if (failedItems.length) {
-      setResults((prev) => [...failedItems, ...prev]);
-    }
-    setMigrating(false);
+    setAssessing(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const migratedValue = results.reduce((s, r) => s + r.value, 0);
-  const migratedDeadlines = results.reduce((s, r) => s + r.deadlinesAdded, 0);
-  const migratedCount = results.filter((r) => r.status === 'migrated').length;
+  const handleCommitEligible = async () => {
+    if (!report) return;
+    const eligible = report.items.filter(
+      (i) => i.readiness === 'ready' || i.readiness === 'fixable'
+    );
+    if (!eligible.length) return;
+    setCommitting(true);
+    let count = 0;
+    try {
+      for (const item of eligible) {
+        const created = await api.runPipeline({
+          title: item.title,
+          text: item.text,
+          docTypeOverride: item.docTypeOverride,
+        });
+        onContractCreated(created);
+        count++;
+      }
+      setCommittedCount(count);
+      // Re-run readiness check immediately so committed items show as Duplicate Skipped accurately
+      const refreshed = await api.assessMigration(
+        report.items.map((i) => ({
+          title: i.title,
+          text: i.text,
+          docTypeOverride: i.docTypeOverride,
+        }))
+      );
+      setReport(refreshed);
+    } finally {
+      setCommitting(false);
+    }
+  };
+
+  const badgeClass = (r: string) => {
+    if (r === 'ready') return 'risk-low';
+    if (r === 'fixable') return 'risk-high';
+    if (r === 'duplicate') return 'stage-state-badge';
+    return 'risk-critical';
+  };
+
+  const badgeLabel = (r: string) => {
+    if (r === 'ready') return 'Ready to Migrate';
+    if (r === 'fixable') return 'Fixable (Partial Meta)';
+    if (r === 'duplicate') return 'SHA-256 Duplicate';
+    return 'Needs Manual Review';
+  };
+
+  const eligibleCount = report
+    ? report.items.filter((i) => i.readiness === 'ready' || i.readiness === 'fixable').length
+    : 0;
 
   return (
     <main className="migration-page">
@@ -195,12 +198,12 @@ export const MigrationView: React.FC<MigrationViewProps> = ({
       <div className="container migration-layer">
         <header className="ledger-hero">
           <div>
-            <p className="tag-lavender">LEGACY CONTRACT MIGRATION</p>
-            <h1>Turn Scattered Archives Into Live Intelligence</h1>
+            <p className="tag-lavender">MIGRATION READINESS ENGINE</p>
+            <h1>Audit Legacy Archives Before Migrating Into CLM</h1>
             <p className="ledger-sub">
-              Most companies already have hundreds of old PDFs trapped in shared drives and email
-              inboxes. ContractIQ ingests legacy agreements in bulk, deduplicates versions, uncovers
-              hidden renewal traps, and populates your Contracts Vault &amp; Deadlines automatically.
+              Pre-flight legacy drives and folders before importing: catch full-text SHA-256
+              duplicates, orphaned SOWs/DPAs missing a parent MSA, non-contract noise files, and
+              missing metadata fields in one Readiness Report.
             </p>
           </div>
 
@@ -208,73 +211,58 @@ export const MigrationView: React.FC<MigrationViewProps> = ({
             <button
               type="button"
               className="btn-story-white"
-              disabled={migrating}
-              onClick={() => runBatchItems(SAMPLE_LEGACY_ARCHIVE)}
+              disabled={assessing}
+              onClick={() => runReadinessAssessment(LEGACY_SAMPLE_BATCH)}
             >
               <Play size={15} />
-              <span>{migrating ? 'Migrating Batch...' : 'Run Sample Legacy Batch (2 Docs)'}</span>
+              <span>
+                {assessing ? 'Auditing Legacy Batch...' : 'Run Migration Readiness Audit (4 Files)'}
+              </span>
             </button>
           </div>
         </header>
 
-        {/* VISUAL MIGRATION FLOW DIAGRAM */}
         <section className="migration-diagram-card" aria-label="Migration Architecture">
           <div className="migration-node-col">
-            <span className="split-col-label">Fragmented Legacy Sources</span>
+            <span className="split-col-label">Messy Legacy Repositories</span>
             <div className="migration-source-chips">
               <div className="source-chip">
-                <FileArchive size={15} /> Google Drive / SharePoint PDFs
+                <FileArchive size={15} /> Duplicate Drafts &amp; Final PDFs
               </div>
               <div className="source-chip">
-                <Database size={15} /> Old Email Thread Attachments
+                <Database size={15} /> Orphaned Amendments / DPAs
               </div>
               <div className="source-chip">
-                <Layers size={15} /> Static Expiry Spreadsheets
+                <Layers size={15} /> Incomplete Dates &amp; Non-Contract Emails
               </div>
             </div>
           </div>
 
           <div className="migration-bridge-svg" aria-hidden="true">
             <svg viewBox="0 0 220 90" width="220" height="90">
-              <path
-                d="M 10 18 C 90 18, 110 45, 200 45"
-                fill="none"
-                stroke="#8B5CF6"
-                strokeWidth="2"
-              />
-              <path
-                d="M 10 45 L 200 45"
-                fill="none"
-                stroke="#C4B5FD"
-                strokeWidth="2.5"
-              />
-              <path
-                d="M 10 72 C 90 72, 110 45, 200 45"
-                fill="none"
-                stroke="#F97316"
-                strokeWidth="2"
-              />
+              <path d="M 10 18 C 90 18, 110 45, 200 45" fill="none" stroke="#8B5CF6" strokeWidth="2" />
+              <path d="M 10 45 L 200 45" fill="none" stroke="#C4B5FD" strokeWidth="2.5" />
+              <path d="M 10 72 C 90 72, 110 45, 200 45" fill="none" stroke="#F97316" strokeWidth="2" />
               <polygon points="196,40 208,45 196,50" fill="#E9E3FF" />
             </svg>
           </div>
 
           <div className="migration-node-col">
-            <span className="split-col-label">Normalized ContractIQ Output</span>
+            <span className="split-col-label">Readiness Classifications</span>
             <div className="migration-source-chips">
               <div className="source-chip is-lit">
-                <CheckCircle2 size={15} className="tone-ok" /> Deduplicated Vault Records
+                <CheckCircle2 size={15} className="tone-ok" /> Ready / Fixable Queue
               </div>
               <div className="source-chip is-lit">
-                <ShieldAlert size={15} className="tone-warn" /> Retroactive Trap Audit
+                <ShieldAlert size={15} className="tone-warn" /> Orphaned Parent &amp; Missing Fields
               </div>
               <div className="source-chip is-lit">
-                <CheckCircle2 size={15} className="tone-ok" /> Auto-Scheduled Deadlines
+                <AlertTriangle size={15} className="tone-critical" /> SHA-256 Duplicates &amp; Noise Isolated
               </div>
             </div>
           </div>
         </section>
 
-        {/* 4 INTERACTIVE MIGRATION PHASES */}
         <div className="migration-steps-grid">
           {MIGRATION_STEPS.map((st, idx) => (
             <button
@@ -290,14 +278,13 @@ export const MigrationView: React.FC<MigrationViewProps> = ({
           ))}
         </div>
 
-        {/* MULTI-FILE BATCH UPLOAD + LIVE RESULTS */}
         <section className="migration-upload-panel">
           <div className="migration-upload-head">
             <div>
-              <h3>Bulk Upload Legacy Contracts (.pdf, .docx, .txt)</h3>
+              <h3>Upload Legacy Batch Files (.pdf, .docx, .txt)</h3>
               <p className="wb-muted-text">
-                Select multiple files at once—ContractIQ extracts text, checks for duplicates, and
-                routes them straight into Contracts &amp; Deadlines.
+                Generate a Readiness Report first—then commit only clean, non-duplicate agreements
+                into Contracts &amp; Deadlines.
               </p>
             </div>
             <div>
@@ -312,66 +299,94 @@ export const MigrationView: React.FC<MigrationViewProps> = ({
               />
               <label htmlFor="migration-multi-file" className="btn-upload-trigger">
                 <FileUp size={15} />
-                <span>{migrating ? 'Processing Files...' : 'Select Legacy Files'}</span>
+                <span>{assessing ? 'Scanning Batch...' : 'Audit Custom Files'}</span>
               </label>
             </div>
           </div>
 
-          {results.length > 0 && (
+          {report && (
             <div className="migration-results-wrap">
+              <div className="vault-kpi-grid">
+                <div className="vault-kpi-card is-ok">
+                  <span>Ready to Migrate</span>
+                  <strong>{report.summary.ready}</strong>
+                  <small>Complete &amp; verified</small>
+                </div>
+                <div className="vault-kpi-card is-warn">
+                  <span>Fixable</span>
+                  <strong>{report.summary.fixable}</strong>
+                  <small>Minor missing metadata</small>
+                </div>
+                <div className="vault-kpi-card">
+                  <span>Needs Manual Review</span>
+                  <strong>{report.summary.needsReview}</strong>
+                  <small>{report.summary.orphanedParents} orphaned parent(s)</small>
+                </div>
+                <div className="vault-kpi-card is-violet">
+                  <span>SHA-256 Duplicates</span>
+                  <strong>{report.summary.duplicates}</strong>
+                  <small>Blocked from double-import</small>
+                </div>
+              </div>
+
               <div className="dossier-stats-row">
-                <div className="dossier-stat-box">
-                  <span>Imported This Batch</span>
-                  <strong>{migratedCount} Agreements</strong>
-                </div>
-                <div className="dossier-stat-box">
-                  <span>Value Recovered</span>
-                  <strong>${migratedValue.toLocaleString()}</strong>
-                </div>
-                <div className="dossier-stat-box">
-                  <span>Deadlines Extracted</span>
-                  <strong>{migratedDeadlines} Dates</strong>
+                <div>
+                  <strong>
+                    {committedCount > 0
+                      ? `Committed ${committedCount} agreement(s) to Contracts Vault & re-checked hashes.`
+                      : `${eligibleCount} file(s) eligible to commit cleanly (${report.summary.needsReview + report.summary.duplicates} held back for review/dedupe).`}
+                  </strong>
                 </div>
                 <div className="wb-btn-row">
+                  {eligibleCount > 0 && (
+                    <button
+                      type="button"
+                      className="btn-story-white"
+                      disabled={committing}
+                      onClick={handleCommitEligible}
+                    >
+                      <span>
+                        {committing
+                          ? 'Committing...'
+                          : `Commit ${eligibleCount} Ready/Fixable to Vault`}
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn-wb-subtle"
                     onClick={() => onNavigate('repository')}
                   >
-                    Open Contracts Vault <ArrowRight size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-wb-subtle"
-                    onClick={() => onNavigate('obligations')}
-                  >
-                    Open Deadlines <ArrowRight size={14} />
+                    Open Contracts <ArrowRight size={14} />
                   </button>
                 </div>
               </div>
 
               <div className="migration-result-list">
-                {results.map((r, i) => (
-                  <div key={`${r.title}-${i}`} className="migration-result-row">
+                {report.items.map((r, i) => (
+                  <div key={`${r.sha256Prefix}-${i}`} className="migration-result-row">
                     <div>
-                      <strong>{r.title}</strong>
-                      <span>{r.detail}</span>
+                      <strong>
+                        {r.title}{' '}
+                        <small className="wb-muted-text">({r.sha256Prefix})</small>
+                      </strong>
+                      <span>{r.summary}</span>
+                      {r.missingFields.length > 0 && (
+                        <div className="missing-fields-tags">
+                          {r.missingFields.map((f) => (
+                            <span key={f} className="missing-field-chip">
+                              Missing: {f}
+                            </span>
+                          ))}
+                          {r.orphanedParent && (
+                            <span className="missing-field-chip is-orphan">
+                              Orphaned: Parent MSA missing
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <span
-                      className={`risk-pill ${
-                        r.status === 'migrated'
-                          ? 'risk-low'
-                          : r.status === 'duplicate_skipped'
-                            ? 'risk-high'
-                            : 'risk-critical'
-                      }`}
-                    >
-                      {r.status === 'migrated'
-                        ? `Migrated${r.riskScore ? ` · Risk ${r.riskScore}` : ''}`
-                        : r.status === 'duplicate_skipped'
-                          ? 'Duplicate Skipped'
-                          : 'Error'}
-                    </span>
+                    <span className={badgeClass(r.readiness)}>{badgeLabel(r.readiness)}</span>
                   </div>
                 ))}
               </div>

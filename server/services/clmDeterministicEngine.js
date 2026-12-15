@@ -16,10 +16,10 @@ export const DEFAULT_PLAYBOOK = {
   customRules: [
     {
       id: 'rule-ai-training',
-      title: 'Block AI Model Training on Company Data',
-      keywords: ['model training', 'anonymized derivatives', 'train ai'],
+      title: 'Block AI/ML Model Training on Company Data',
+      keywords: ['model training', 'anonymized derivatives', 'train ai', 'train ml', 'machine learning models'],
       riskLevel: 'High',
-      requirement: 'Vendor must never retain anonymized derivatives or use Customer Data for AI training.',
+      requirement: 'Vendor must never retain derivatives or train AI/ML models on Customer Data.',
       guidance: 'Strike derivative-retention and model-training permissions.',
       enabled: true,
     },
@@ -44,6 +44,11 @@ export const DEFAULT_PLAYBOOK = {
   ],
 };
 
+export function computeNormalizedSha256(text = '') {
+  const normalized = (text || '').trim().replace(/\s+/g, ' ');
+  return crypto.createHash('sha256').update(normalized).digest('hex');
+}
+
 /**
  * Compute word-level diff tokens between original and proposed text.
  * Returns array of { type: 'equal' | 'remove' | 'add', value: string }
@@ -54,7 +59,6 @@ export function computeWordDiff(originalText = '', proposedText = '') {
   const m = a.length;
   const n = b.length;
 
-  // Guard huge paragraphs with sentence/clause chunking if needed
   if (m * n > 220000) {
     return [
       { type: 'remove', value: originalText },
@@ -92,7 +96,6 @@ export function computeWordDiff(originalText = '', proposedText = '') {
   while (i < m) ops.push({ type: 'remove', value: a[i++] });
   while (j < n) ops.push({ type: 'add', value: b[j++] });
 
-  // Merge adjacent identical op types
   const merged = [];
   for (const op of ops) {
     if (merged.length && merged[merged.length - 1].type === op.type) {
@@ -104,21 +107,120 @@ export function computeWordDiff(originalText = '', proposedText = '') {
   return merged;
 }
 
+const MONTHS_MAP = {
+  january: 0, jan: 0,
+  february: 1, feb: 1,
+  march: 2, mar: 2,
+  april: 3, apr: 3,
+  may: 4,
+  june: 5, jun: 5,
+  july: 6, jul: 6,
+  august: 7, aug: 7,
+  september: 8, sep: 8, sept: 8,
+  october: 9, oct: 9,
+  november: 10, nov: 10,
+  december: 11, dec: 11,
+};
+
+function parseUtcDateFromString(text) {
+  // 1. US: "January 15, 2027"
+  const usMatch = text.match(
+    /\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2}),\s+(\d{4})\b/i
+  );
+  if (usMatch) {
+    const m = MONTHS_MAP[usMatch[1].toLowerCase()];
+    const d = Number(usMatch[2]);
+    const y = Number(usMatch[3]);
+    return { date: new Date(Date.UTC(y, m, d)), explicit: true };
+  }
+
+  // 2. European / International: "3 March 2024" or "15 Jan 2027"
+  const euMatch = text.match(
+    /\b(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\s+(\d{4})\b/i
+  );
+  if (euMatch) {
+    const d = Number(euMatch[1]);
+    const m = MONTHS_MAP[euMatch[2].toLowerCase()];
+    const y = Number(euMatch[3]);
+    return { date: new Date(Date.UTC(y, m, d)), explicit: true };
+  }
+
+  // 3. ISO: "2024-03-03"
+  const isoMatch = text.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
+  if (isoMatch) {
+    return {
+      date: new Date(Date.UTC(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]))),
+      explicit: true,
+    };
+  }
+
+  const now = new Date();
+  return {
+    date: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())),
+    explicit: false,
+  };
+}
+
+function addMonthsUtc(utcDate, months) {
+  return new Date(
+    Date.UTC(
+      utcDate.getUTCFullYear(),
+      utcDate.getUTCMonth() + months,
+      utcDate.getUTCDate()
+    )
+  );
+}
+
+function addDaysUtc(utcDate, days) {
+  return new Date(utcDate.getTime() + days * 86400000);
+}
+
+export function assessContractConfidence(text = '') {
+  const lower = (text || '').toLowerCase();
+  const markerHits = [
+    /\b(agreement|contract|addendum|statement of work|sow|nda|dpa|msa)\b/.test(lower),
+    /\b(party|parties|vendor|supplier|customer|client|provider|company|controller|processor)\b/.test(lower),
+    /\b(liability|indemnif|confidential|intellectual property|governing law)\b/.test(lower),
+    /\b(term|renewal|terminat|payment|invoice|fee|fees|obligation|breach)\b/.test(lower),
+    /\b(section|clause|article|\d+\.\s+[A-Za-z])/.test(text),
+  ].filter(Boolean).length;
+
+  const isLikelyContract = text.trim().length >= 80 && markerHits >= 3;
+  return {
+    isLikelyContract,
+    confidence: markerHits >= 4 ? 'High' : markerHits >= 3 ? 'Medium' : 'Low',
+    markerHits,
+    warning: isLikelyContract
+      ? null
+      : `Low confidence (${markerHits}/5 legal markers): this input does not read like a binding commercial agreement. Skipped inventing deadlines or synthetic scores.`,
+  };
+}
+
 function detectDocType(text) {
-  const head = text.slice(0, 1200).toLowerCase();
+  const head = text.slice(0, 1500).toLowerCase();
   if (/data processing addendum|\bdpa\b|controller.*processor|gdpr/i.test(head)) return 'DPA';
   if (/statement of work|\bsow\b|milestone billing|deliverable acceptance/i.test(head)) return 'SOW';
+  if (/amendment|addendum|forms part of.*agreement/i.test(head)) return 'Amendment';
   if (/non-disclosure|\bnda\b|confidentiality agreement/i.test(head)) return 'NDA';
   if (/software license|licensee|licensor/i.test(head)) return 'License';
-  if (/master services agreement|\bmsa\b|subscription term/i.test(head)) return 'MSA';
+  if (/master services agreement|\bmsa\b|subscription term|services agreement/i.test(head)) return 'MSA';
   return 'Commercial Agreement';
 }
 
 function extractMoneyValue(text) {
-  const matches = [...text.matchAll(/\$\s?([\d,]{3,})(?:\.\d{2})?/g)];
-  if (!matches.length) return 0;
-  const nums = matches.map((m) => Number(m[1].replace(/,/g, ''))).filter((n) => !Number.isNaN(n));
-  return nums.length ? Math.max(...nums) : 0;
+  const values = [];
+  // "$285,000", "$5k", "USD 120,000", "120,000 USD", "EUR 250,000"
+  for (const m of text.matchAll(/(?:\$|USD|EUR|GBP)\s*([\d,]+(?:\.\d{1,2})?)\s*([kKmM])?\b/gi)) {
+    let n = Number(m[1].replace(/,/g, ''));
+    if (m[2] && /k/i.test(m[2])) n *= 1000;
+    if (m[2] && /m/i.test(m[2])) n *= 1000000;
+    if (!Number.isNaN(n) && n >= 100) values.push(n);
+  }
+  for (const m of text.matchAll(/\b([\d,]{3,}(?:\.\d{1,2})?)\s*(?:USD|EUR|GBP)\b/gi)) {
+    const n = Number(m[1].replace(/,/g, ''));
+    if (!Number.isNaN(n) && n >= 100) values.push(n);
+  }
+  return values.length ? Math.max(...values) : 0;
 }
 
 function extractParties(text) {
@@ -133,36 +235,45 @@ function extractParties(text) {
   }
   return {
     customer: 'ContractIQ Holdings Corp.',
-    counterparty: 'Counterparty Entity',
+    counterparty: 'Unspecified Counterparty',
   };
 }
 
 function extractDates(text) {
-  const dateRegex = /(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},\s+\d{4}/gi;
-  const found = text.match(dateRegex) || [];
-  const effectiveDateRaw = found[0] || 'January 15, 2027';
-  const parsed = new Date(effectiveDateRaw);
-  const eff = Number.isNaN(parsed.getTime()) ? new Date('2027-01-15T00:00:00Z') : parsed;
-
+  const parsedEff = parseUtcDateFromString(text);
   let termMonths = 12;
-  const termMatch = text.match(/(?:initial(?:\s+subscription)?\s+term\s+of|period\s+of)\s+(?:[a-z-]+\s+)?\((\d+)\)\s*(months|years)/i);
+  let explicitTerm = false;
+
+  const termMatch = text.match(
+    /(?:initial(?:\s+subscription)?\s+term|subscription\s+term|term\s+of|period\s+of|duration\s+of|runs?\s+for|for)\s+(?:a\s+|an\s+|is\s+|of\s+)?(?:[a-z-]+\s+)?(?:\((\d+)\)|(\d+))[-\s]*(months?|years?)(?:\s+term)?/i
+  );
   if (termMatch) {
-    const val = Number(termMatch[1]);
-    termMonths = /year/i.test(termMatch[2]) ? val * 12 : val;
+    const val = Number(termMatch[1] || termMatch[2]);
+    if (!Number.isNaN(val) && val > 0) {
+      termMonths = /year/i.test(termMatch[3]) ? val * 12 : val;
+      explicitTerm = true;
+    }
+  } else {
+    const simpleMonths = text.match(/\b(\d{1,3})[-\s]*months?\s+(?:initial\s+)?term\b/i);
+    if (simpleMonths) {
+      termMonths = Number(simpleMonths[1]);
+      explicitTerm = true;
+    }
   }
 
-  const expiry = new Date(eff);
-  expiry.setMonth(expiry.getMonth() + termMonths);
+  const expiry = addMonthsUtc(parsedEff.date, termMonths);
 
   return {
-    effectiveDate: eff.toISOString().slice(0, 10),
+    effectiveDate: parsedEff.date.toISOString().slice(0, 10),
     expirationDate: expiry.toISOString().slice(0, 10),
     termMonths,
+    explicitDateFound: parsedEff.explicit,
+    explicitTermFound: explicitTerm,
   };
 }
 
 function extractGoverningLaw(text) {
-  const m = text.match(/laws\s+of\s+(?:the\s+State\s+of\s+)?([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/);
+  const m = text.match(/laws\s+of\s+(?:the\s+(?:State|Commonwealth)\s+of\s+)?([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/);
   return m ? m[1].trim() : 'Not Specified';
 }
 
@@ -173,8 +284,9 @@ function segmentClauses(text) {
 
   for (const line of lines) {
     const trimmed = line.trim();
-    const headingMatch = trimmed.match(/^(\d+(?:\.\d+)?)\.\s+([A-Z0-9\s,&()\/-]{3,80})$/);
-    if (headingMatch) {
+    // Matches both uppercase ("1. LIABILITY") and Title/Mixed Case ("1. Limitation of Liability")
+    const headingMatch = trimmed.match(/^(\d+(?:\.\d+)?)\.\s+([A-Za-z0-9\s,&()\/:-]{3,80})$/);
+    if (headingMatch && trimmed.length < 95 && !/[.!?]$/.test(headingMatch[2])) {
       if (current && current.body.trim()) sections.push(current);
       current = {
         sectionNumber: headingMatch[1],
@@ -187,10 +299,10 @@ function segmentClauses(text) {
   }
   if (current && current.body.trim()) sections.push(current);
 
-  // Fallback if document lacks numbered uppercase headings
   if (sections.length === 0) {
-    const paragraphs = text.split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p.length > 35);
-    return paragraphs.slice(0, 10).map((p, idx) => ({
+    const paragraphs = text.split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p.length > 25);
+    const list = paragraphs.length ? paragraphs : [text.trim()];
+    return list.slice(0, 12).map((p, idx) => ({
       sectionNumber: String(idx + 1),
       heading: inferClauseCategory(p),
       body: p,
@@ -205,13 +317,28 @@ function inferClauseCategory(text) {
   if (/indemnif|hold harmless|third-party claims/.test(t)) return 'Indemnification';
   if (/auto-renew|automatically renew|non-renewal|uplift|renewal|stays active year after year|rate increase|continues automatically/.test(t)) return 'Auto-Renewal & Term';
   if (/residual|confidential|trade secret|return or destruction/.test(t)) return 'Confidentiality & Residuals';
-  if (/data breach|security breach|personal data|subprocessor|gdpr|soc\s*2|audit|scc/.test(t)) return 'Data Privacy & Security';
+  if (/data breach|security breach|personal data|breach notice|subprocessor|gdpr|soc\s*2|audit|scc|machine learning|train(?:ing)?\s+(?:ai|ml|models?)/.test(t)) return 'Data Privacy & Security';
   if (/payment|invoice|net\s*\d+|suspend|interest/.test(t)) return 'Payment & Invoicing';
   if (/sla|availability|uptime|service level|accept|rejection/.test(t)) return 'Service Levels & Acceptance';
   if (/intellectual property|work product|ownership|foreground/.test(t)) return 'Intellectual Property';
   if (/terminat|liquidated damages|convenience/.test(t)) return 'Termination Rights';
   if (/governing law|governed by|laws of|venue|jurisdiction|injunctive/.test(t)) return 'Governing Law & Remedies';
   return 'Commercial Scope & General';
+}
+
+function extractMonthsCount(lower) {
+  const wordToNum = {
+    one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
+    seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+  };
+  const numMatch = lower.match(/\b(\d{1,2})[-\s)]*months?\b/);
+  if (numMatch) return Number(numMatch[1]);
+  for (const [word, val] of Object.entries(wordToNum)) {
+    if (new RegExp(`\\b${word}\\b(?:\\s*\\(\\d+\\))?[-\\s]*months?\\b`, 'i').test(lower)) {
+      return val;
+    }
+  }
+  return null;
 }
 
 function evaluateClauseAgainstPlaybook(section, idx, playbook, docType) {
@@ -227,105 +354,122 @@ function evaluateClauseAgainstPlaybook(section, idx, playbook, docType) {
   let proposedText = body;
   let rationale = 'No redline required; terms fall within acceptable corporate tolerances.';
 
-  // 1. Limitation of Liability checks
+  // 1. Limitation of Liability checks (catches "1-month", "one month", "unlimited/uncapped client", fixed tiny dollar cap)
   if (category === 'Limitation of Liability') {
-    const monthsMatch = lower.match(/(\d+)\s*\)\s*months|(\d+)\s+months|\((\d+)\)\s*month/);
-    const months = monthsMatch ? Number(monthsMatch[1] || monthsMatch[2] || monthsMatch[3]) : null;
-    const oneMonth = /one\s*\(1\)\s*month|1\s+month/.test(lower);
-    const actualMonths = oneMonth ? 1 : months;
-
-    const fixedDollarCap = lower.match(/limited\s+to\s+\$\s?([\d,]+)/);
+    const actualMonths = extractMonthsCount(lower);
+    const fixedDollarCap = lower.match(/limited\s+to\s+(?:\$|usd\s*)?([\d,]+)/i);
     const hasTinyDollarCap = fixedDollarCap ? Number(fixedDollarCap[1].replace(/,/g, '')) < 50000 : false;
+    const customerUncapped =
+      /(unlimited|no limit|uncapped)/.test(lower) && /(customer|client|buyer|company)/.test(lower);
 
-    if ((/unlimited|no limit|uncapped/.test(lower) && /(customer|client)/.test(lower)) || hasTinyDollarCap) {
+    if (customerUncapped || hasTinyDollarCap) {
       riskLevel = 'Critical';
       riskScore = 94;
       playbookStatus = 'Violation';
       ruleViolated = `Liability Symmetry & ${playbook.minLiabilityMonths}-Month Cap Floor`;
-      issueSummary = `Asymmetric or sub-standard liability cap${hasTinyDollarCap ? ` ($${fixedDollarCap[1]} vendor cap)` : ''} leaving Customer exposed.`;
-      proposedText = `TO THE MAXIMUM EXTENT PERMITTED BY LAW, EXCEPT FOR BREACHES OF CONFIDENTIALITY OR INDEMNIFICATION OBLIGATIONS, EACH PARTY'S TOTAL AGGREGATE LIABILITY ARISING OUT OF OR RELATED TO THIS AGREEMENT SHALL NOT EXCEED THE FEES PAID OR PAYABLE BY CUSTOMER IN THE TWELVE (${playbook.minLiabilityMonths}) MONTHS PRECEDING THE EVENT GIVING RISE TO LIABILITY. NEITHER PARTY SHALL BE LIABLE FOR INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES.`;
-      rationale = `Enforces mutual liability parity and raises the liability cap floor to ${playbook.minLiabilityMonths} months of fees per Playbook Section 4.1.`;
+      issueSummary = `Asymmetric liability (${customerUncapped ? 'Customer/Client uncapped' : `$${fixedDollarCap[1]} vendor cap`}${actualMonths !== null ? `, vendor ${actualMonths}-mo` : ''}).`;
+      proposedText = `TO THE MAXIMUM EXTENT PERMITTED BY LAW, EXCEPT FOR CONFIDENTIALITY OR INDEMNIFICATION BREACHES, EACH PARTY'S TOTAL AGGREGATE LIABILITY ARISING OUT OF OR RELATED TO THIS AGREEMENT SHALL NOT EXCEED THE FEES PAID OR PAYABLE BY CUSTOMER IN THE TWELVE (${playbook.minLiabilityMonths}) MONTHS PRECEDING THE EVENT GIVING RISE TO LIABILITY. NEITHER PARTY SHALL BE LIABLE FOR INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES.`;
+      rationale = `Enforces mutual liability parity and raises the cap floor to ${playbook.minLiabilityMonths} months of fees.`;
     } else if (actualMonths !== null && actualMonths < playbook.minLiabilityMonths) {
       riskLevel = 'High';
       riskScore = 82;
       playbookStatus = 'Deviation';
       ruleViolated = `Minimum Liability Cap (${playbook.minLiabilityMonths} Months)`;
       issueSummary = `Liability cap of ${actualMonths} month(s) falls below the ${playbook.minLiabilityMonths}-month minimum floor.`;
-      proposedText = body.replace(
-        new RegExp(`(?:THREE|one|\\d+)\\s*(?:\\(\\d+\\))?\\s*months?`, 'i'),
-        `TWELVE (${playbook.minLiabilityMonths}) months`
-      );
-      if (proposedText === body) {
-        proposedText = `Each party's aggregate liability under this Agreement shall be capped at twelve (${playbook.minLiabilityMonths}) months of fees paid or payable hereunder.`;
-      }
+      proposedText = `Each party's total aggregate liability under this Agreement shall be capped at twelve (${playbook.minLiabilityMonths}) months of fees paid or payable hereunder.`;
       rationale = `Increases financial recourse floor from ${actualMonths} month(s) to ${playbook.minLiabilityMonths} months.`;
     }
   }
 
-  // 2. Indemnification checks
+  // 2. Indemnification checks (catches both uncapped customer/client indemnity AND one-sided indemnity missing vendor reciprocity)
   else if (category === 'Indemnification') {
-    if (/no intellectual property infringement indemnification|provides no.*indemnification/i.test(lower) || (/customer shall defend.*without any monetary cap/i.test(lower))) {
+    const customerIndemnifies = /(customer|client|buyer)\s+(?:shall|will|agrees\s+to)\s+(?:defend(?:,\s*|\s+and\s+)?)?indemnify/i.test(lower);
+    const vendorIndemnifies = /(vendor|supplier|provider)\s+(?:shall|will|agrees\s+to)\s+(?:defend(?:,\s*|\s+and\s+)?)?indemnify/i.test(lower);
+    const explicitNoIp = /no intellectual property infringement indemnification|provides no.*indemnification|without any monetary cap|without limitation|any and all claims/i.test(lower);
+
+    if (explicitNoIp || (customerIndemnifies && !vendorIndemnifies && playbook.requireMutualIndemnity)) {
       riskLevel = 'Critical';
       riskScore = 91;
       playbookStatus = 'Violation';
       ruleViolated = 'Mutual IP & Third-Party Indemnification';
-      issueSummary = 'One-sided uncapped Customer indemnity paired with zero Vendor IP infringement protection.';
-      proposedText = `Vendor shall defend, indemnify, and hold harmless Customer from any third-party claims alleging that the Services infringe a third party's intellectual property rights or arising from Vendor's breach of data security obligations. Customer shall indemnify Vendor solely for third-party claims arising from Customer's gross negligence or willful misconduct, subject to the mutual liability cap.`;
-      rationale = 'Eliminates asymmetric uncapped customer liability and restores standard vendor IP infringement indemnity.';
+      issueSummary = 'One-sided Customer indemnity without reciprocal Vendor IP/security indemnification.';
+      proposedText = `Vendor shall defend, indemnify, and hold harmless Customer from third-party claims alleging IP infringement or arising from Vendor's breach of data security obligations. Customer shall indemnify Vendor solely for third-party claims arising from Customer's gross negligence or willful misconduct, subject to the mutual liability cap.`;
+      rationale = 'Eliminates one-sided indemnity and restores mutual Vendor IP infringement protection.';
     }
   }
 
   // 3. Auto-Renewal & Notice checks
   else if (category === 'Auto-Renewal & Term') {
-    const noticeMatch = lower.match(/(\d+)\s*\)\s*days|(\d+)\s+(?:calendar\s+)?days/);
+    const noticeMatch = lower.match(/(\d+)\s*\)\s*days|(\d+)[-\s]*(?:calendar\s+)?days/);
     const noticeDays = noticeMatch ? Number(noticeMatch[1] || noticeMatch[2]) : 0;
     const upliftMatch = lower.match(/(\d+(?:\.\d+)?)\s*(?:percent|%)/);
     const uplift = upliftMatch ? Number(upliftMatch[1]) : 0;
-    const autoRenewPhrase = /automatically renew|stays active year after year|continues automatically/.test(lower);
+    const autoRenewPhrase = /automatically renew|auto-renew|stays active year after year|continues automatically/.test(lower);
 
     if ((autoRenewPhrase && !playbook.allowAutoRenewal) || noticeDays > playbook.maxRenewalNoticeDays || uplift > 5) {
       riskLevel = 'High';
       riskScore = 79;
       playbookStatus = 'Violation';
       ruleViolated = `No Evergreen Auto-Renewal / Notice <= ${playbook.maxRenewalNoticeDays} Days`;
-      issueSummary = `Contains ${noticeDays}-day renewal lock-in${uplift ? ` with ${uplift}% price uplift` : ''} violating the ${playbook.maxRenewalNoticeDays}-day notice ceiling.`;
-      proposedText = `Upon expiration of the Initial Term, this Agreement shall renew only upon mutual written amendment executed by both parties at least ${playbook.maxRenewalNoticeDays} days prior to expiration. Any renewal pricing uplift shall not exceed CPI or 3% annually, whichever is lower.`;
-      rationale = 'Removes silent evergreen trap, lowers notice window to 30 days, and caps annual price escalation.';
+      issueSummary = `Contains ${noticeDays ? `${noticeDays}-day notice` : 'auto-renewal'} lock-in${uplift ? ` with ${uplift}% uplift` : ''} exceeding corporate rules.`;
+      proposedText = `Upon expiration of the Initial Term, this Agreement shall renew only upon mutual written amendment executed by both parties at least ${playbook.maxRenewalNoticeDays} days prior to expiration. Any renewal pricing uplift shall not exceed CPI or 3% annually.`;
+      rationale = `Removes evergreen lock-in and sets a ${playbook.maxRenewalNoticeDays}-day notice window.`;
     }
   }
 
-  // 4. Payment & Suspension checks
+  // 4. Payment & Interest / Suspension checks (catches "7-day payment", "within 7 days", "Net 15", >1.5% interest)
   else if (category === 'Payment & Invoicing') {
-    const netMatch = lower.match(/net\s*(\d+)|within\s*(?:fifteen|ten|\d+)\s*(?:\((\d+)\))?\s*days/i);
-    const netDays = netMatch ? Number(netMatch[1] || netMatch[2] || (/fifteen/i.test(lower) ? 15 : /ten/i.test(lower) ? 10 : 30)) : 30;
-    const immediateSuspend = /suspend access.*immediately without notice/i.test(lower);
+    const netMatch = lower.match(/(?:net|within|due(?:\s+within|\s+in)?)\s*(\d+)[-\s]*days?|(\d+)[-\s]*day\s+payment/i);
+    let netDays = netMatch ? Number(netMatch[1] || netMatch[2]) : null;
+    if (netDays === null) {
+      if (/fifteen/i.test(lower)) netDays = 15;
+      else if (/ten/i.test(lower)) netDays = 10;
+      else if (/seven/i.test(lower)) netDays = 7;
+    }
+    const immediateSuspend = /suspend access.*without notice|immediately without notice/i.test(lower);
+    const interestMatch = lower.match(/(\d+(?:\.\d+)?)\s*%\s*(?:per\s*month|monthly)/i);
+    const interestRate = interestMatch ? Number(interestMatch[1]) : 0;
 
-    if (netDays < playbook.minPaymentNetDays || immediateSuspend) {
-      riskLevel = immediateSuspend ? 'High' : 'Medium';
-      riskScore = immediateSuspend ? 74 : 56;
+    if ((netDays !== null && netDays < playbook.minPaymentNetDays) || immediateSuspend || interestRate > 1.5) {
+      riskLevel = immediateSuspend || (netDays !== null && netDays <= 10) ? 'High' : 'Medium';
+      riskScore = riskLevel === 'High' ? 76 : 58;
       playbookStatus = 'Deviation';
       ruleViolated = `Net-${playbook.minPaymentNetDays} Payment & Cure Period`;
-      issueSummary = `Requires Net-${netDays} payment (below Net-${playbook.minPaymentNetDays})${immediateSuspend ? ' and allows immediate suspension without cure notice' : ''}.`;
-      proposedText = `Vendor shall invoice Customer per the agreed schedule. Customer shall pay all undisputed invoices within ${playbook.minPaymentNetDays} days of receipt (Net ${playbook.minPaymentNetDays}). Late undisputed balances shall accrue interest at 1.0% per month. Vendor may suspend Services only after giving Customer thirty (30) days' prior written notice of material non-payment and opportunity to cure.`;
-      rationale = `Aligns cash-flow terms with Net-${playbook.minPaymentNetDays} corporate standard and adds a 30-day cure period before service suspension.`;
+      issueSummary = `${netDays !== null && netDays < playbook.minPaymentNetDays ? `Net-${netDays} terms (below Net-${playbook.minPaymentNetDays})` : 'Aggressive payment terms'}${interestRate > 1.5 ? ` with ${interestRate}%/mo interest` : ''}${immediateSuspend ? ' & immediate suspension' : ''}.`;
+      proposedText = `Customer shall pay all undisputed invoices within ${playbook.minPaymentNetDays} days of receipt (Net ${playbook.minPaymentNetDays}). Late undisputed balances shall accrue interest at 1.0% per month. Vendor may suspend Services only after thirty (30) days' written notice and opportunity to cure.`;
+      rationale = `Standardizes payment window to Net-${playbook.minPaymentNetDays}, caps late interest at 1.0%/mo, and adds a 30-day cure period.`;
     }
   }
 
-  // 5. Data Privacy & Security
+  // 5. Data Privacy, Breach Notice (days OR hours) & AI/ML Model Training
   else if (category === 'Data Privacy & Security') {
-    const breachDays = /fourteen\s*\(14\)\s*business days/i.test(lower);
-    const breachHoursMatch = lower.match(/(\d+)\s*\)\s*hours|(\d+)\s+hours/);
-    const breachHours = breachDays ? 336 : (breachHoursMatch ? Number(breachHoursMatch[1] || breachHoursMatch[2]) : null);
-    const openSubprocessor = /without advance.*notice|without prior written consent|prohibited|rely|internal intra-group|perpetuity for model training/i.test(lower);
+    const hoursMatch = lower.match(/(\d+)[-\s]*hours?\b/);
+    const daysMatch = lower.match(/(\d+)[-\s]*(?:business\s+|calendar\s+)?days?\b/);
+    let breachHours = hoursMatch ? Number(hoursMatch[1]) : null;
+    if (breachHours === null && daysMatch && /breach|incident|notify/i.test(lower)) {
+      breachHours = Number(daysMatch[1]) * 24;
+    }
+    if (breachHours === null && /fourteen\s*\(14\)\s*business days/i.test(lower)) {
+      breachHours = 336;
+    }
 
-    if ((breachHours && breachHours > playbook.maxBreachNotificationHours) || openSubprocessor) {
-      riskLevel = breachHours && breachHours > 72 ? 'Critical' : 'High';
+    const aiTraining = /train(?:ing)?\s+(?:ml|ai|machine learning|models?)|model training|anonymized derivatives/i.test(lower);
+    const openSubprocessor = /without advance.*notice|without prior written consent|on-site audits are strictly prohibited|internal intra-group/i.test(lower);
+
+    if ((breachHours && breachHours > playbook.maxBreachNotificationHours) || aiTraining || openSubprocessor) {
+      riskLevel = (breachHours && breachHours > 72) || aiTraining ? 'Critical' : 'High';
       riskScore = riskLevel === 'Critical' ? 88 : 77;
       playbookStatus = 'Violation';
-      ruleViolated = `InfoSec ${playbook.maxBreachNotificationHours}h Breach Notice & Transfer Safeguards`;
-      issueSummary = `${breachHours && breachHours > playbook.maxBreachNotificationHours ? `Breach notification window (${breachHours}h) exceeds ${playbook.maxBreachNotificationHours}h policy. ` : ''}${openSubprocessor ? 'Missing subprocessor notice/SCC safeguards or retains derived data.' : ''}`;
-      proposedText = `Vendor shall maintain SOC 2 Type II and ISO 27001 controls and notify Customer in writing within twenty-four (${playbook.maxBreachNotificationHours}) hours of discovering any confirmed or reasonably suspected Security Breach affecting Customer Data. Any cross-border transfers shall execute EU/UK Standard Contractual Clauses, and Vendor shall provide 30 days' advance notice with an objection right prior to engaging new Subprocessors. All Customer Data and derivatives shall be purged within 30 days of termination.`;
-      rationale = `Enforces ${playbook.maxBreachNotificationHours}-hour incident SLA, GDPR SCC transfer mechanisms, and subprocessor governance.`;
+      ruleViolated = `InfoSec ${playbook.maxBreachNotificationHours}h Breach SLA & AI/Data Safeguards`;
+      const reasons = [];
+      if (breachHours && breachHours > playbook.maxBreachNotificationHours) {
+        reasons.push(`breach alert (${breachHours}h) exceeds ${playbook.maxBreachNotificationHours}h policy`);
+      }
+      if (aiTraining) reasons.push('permits ML/AI model training on Customer Data');
+      if (openSubprocessor) reasons.push('missing subprocessor/audit safeguards');
+      issueSummary = reasons.join('; ') || 'Data security policy violation.';
+      proposedText = `Vendor shall maintain SOC 2 Type II controls and notify Customer in writing within twenty-four (${playbook.maxBreachNotificationHours}) hours of discovering any confirmed or suspected Security Breach. Vendor shall never use Customer Data or derivatives to train machine learning or AI models, shall maintain EU/UK SCC safeguards, and shall provide 30 days' prior notice of new Subprocessors.`;
+      rationale = `Enforces ${playbook.maxBreachNotificationHours}h breach SLA and explicitly prohibits AI/ML model training on client data.`;
     }
   }
 
@@ -337,16 +481,16 @@ function evaluateClauseAgainstPlaybook(section, idx, playbook, docType) {
       playbookStatus = 'Violation';
       ruleViolated = 'Prohibition of Residuals Clauses';
       issueSummary = 'Broad Residuals clause permits counterparty to commercialize ideas retained in unaided memory.';
-      proposedText = `Nothing in this Agreement grants either party any license or right to use, disclose, or commercialize any trade secrets, source code, architecture, or Confidential Information of the Disclosing Party, regardless of whether retained in unaided memory.`;
-      rationale = 'Strikes dangerous IP leakage via the Residuals carve-out.';
+      proposedText = `Nothing in this Agreement grants either party any license or right to use, disclose, or commercialize any trade secrets, source code, or Confidential Information of the Disclosing Party, regardless of memory retention.`;
+      rationale = 'Strikes IP leakage via the Residuals carve-out.';
     } else if (/seven\s*\(7\)\s*years/i.test(lower)) {
       riskLevel = 'Medium';
       riskScore = 48;
       playbookStatus = 'Deviation';
       ruleViolated = 'Standard 3-5 Year NDA Survival';
-      issueSummary = '7-year confidentiality survival exceeds standard 3-year commercial window.';
+      issueSummary = '7-year confidentiality survival exceeds standard 3-year window.';
       proposedText = body.replace(/seven\s*\(7\)\s*years/i, 'three (3) years');
-      rationale = 'Standardizes general NDA survival period to 3 years (with trade secrets protected as long as legally qualifying).';
+      rationale = 'Standardizes general NDA survival period to 3 years.';
     }
   }
 
@@ -357,11 +501,11 @@ function evaluateClauseAgainstPlaybook(section, idx, playbook, docType) {
       riskScore = 76;
       playbookStatus = 'Violation';
       ruleViolated = 'SLA Stability, 15-Day Acceptance & Termination Rights';
-      issueSummary = 'Contains unilateral SLA modification rights, compressed acceptance window, or punitive termination lock-in.';
+      issueSummary = 'Contains unilateral SLA changes, compressed acceptance window, or punitive termination lock-in.';
       proposedText = docType === 'SOW'
-        ? `Customer shall have fifteen (15) business days from written delivery to inspect and accept or reject Deliverables against objective acceptance criteria. Customer may terminate this SOW for convenience upon thirty (30) days' written notice, paying solely for accepted Deliverables completed prior to termination.`
-        : `Vendor guarantees 99.9% monthly service availability with pro-rata service credits for downtime. Vendor shall not materially degrade SLA commitments or security policies during an active Subscription Term. Customer may terminate for cause upon 30 days' uncured material breach or chronic SLA failure and receive a pro-rata refund of prepaid unused fees.`;
-      rationale = 'Protects operational continuity, prevents deemed acceptance traps, and adds pro-rata exit remedies.';
+        ? `Customer shall have fifteen (15) business days from written delivery to inspect and accept or reject Deliverables. Customer may terminate this SOW for convenience upon thirty (30) days' written notice, paying solely for accepted Deliverables completed prior to termination.`
+        : `Vendor guarantees 99.9% monthly availability with pro-rata credits. Vendor shall not degrade SLA commitments mid-term. Customer may terminate for cause upon 30 days' uncured material breach with pro-rata refund of prepaid unused fees.`;
+      rationale = 'Protects continuity, prevents deemed acceptance traps, and adds exit remedies.';
     }
   }
 
@@ -372,9 +516,9 @@ function evaluateClauseAgainstPlaybook(section, idx, playbook, docType) {
       riskScore = 78;
       playbookStatus = 'Deviation';
       ruleViolated = 'Customer Ownership of Paid Custom Deliverables';
-      issueSummary = 'Vendor retains ownership over custom integrations and deliverables funded by Customer.';
-      proposedText = `Vendor retains ownership of its pre-existing Background IP. All custom configurations, integration adapters, workflows, and bespoke deliverables created specifically for Customer under this Agreement ("Work Product") shall be owned exclusively by Customer upon payment.`;
-      rationale = 'Ensures Customer owns bespoke integrations and custom deliverables paid for under the contract.';
+      issueSummary = 'Vendor retains ownership over bespoke integrations funded by Customer.';
+      proposedText = `Vendor retains ownership of its Background IP. All bespoke integrations, workflows, and deliverables created specifically for Customer shall be owned exclusively by Customer upon payment.`;
+      rationale = 'Ensures Customer owns bespoke deliverables paid for under the contract.';
     }
   }
 
@@ -387,12 +531,12 @@ function evaluateClauseAgainstPlaybook(section, idx, playbook, docType) {
       playbookStatus = 'Deviation';
       ruleViolated = `Preferred Venue (${playbook.preferredGoverningLaw}) & Mutual Equitable Remedies`;
       issueSummary = /\$10,000/i.test(lower)
-        ? 'Asymmetric injunctive relief: Partner gets immediate injunction while Customer is capped at $10,000 damages.'
+        ? 'Asymmetric injunctive relief: Partner gets immediate injunction while Customer is capped at $10,000.'
         : `Governing law specifies ${gov} rather than preferred ${playbook.preferredGoverningLaw} jurisdiction.`;
       proposedText = /\$10,000/i.test(lower)
-        ? `Either party may seek immediate injunctive or equitable relief without posting bond in any court of competent jurisdiction for actual or threatened breach of confidentiality obligations, in addition to all monetary damages available at law.`
-        : `This Agreement shall be governed by and construed in accordance with the laws of the State of ${playbook.preferredGoverningLaw}, without regard to conflict of laws principles, and exclusive venue shall lie in the state and federal courts located in Wilmington, ${playbook.preferredGoverningLaw}.`;
-      rationale = 'Establishes balanced reciprocal remedies and preferred corporate venue.';
+        ? `Either party may seek immediate injunctive or equitable relief without posting bond in any court of competent jurisdiction, in addition to all monetary damages available at law.`
+        : `This Agreement shall be governed by the laws of the State of ${playbook.preferredGoverningLaw}, and exclusive venue shall lie in the courts located in Wilmington, ${playbook.preferredGoverningLaw}.`;
+      rationale = 'Establishes reciprocal remedies and preferred corporate venue.';
     }
   }
 
@@ -434,7 +578,7 @@ function evaluateClauseAgainstPlaybook(section, idx, playbook, docType) {
   };
 }
 
-function buildApprovalMatrix(clauses, estimatedValue, docType, playbook) {
+export function buildApprovalMatrix(clauses, estimatedValue, docType, playbook) {
   const hasCritical = clauses.some((c) => c.riskLevel === 'Critical');
   const hasPrivacyRisk = clauses.some((c) => c.category === 'Data Privacy & Security' && (c.riskLevel === 'High' || c.riskLevel === 'Critical'));
   const hasCommercialRisk = clauses.some((c) => (c.category === 'Payment & Invoicing' || c.category === 'Auto-Renewal & Term') && c.riskLevel !== 'Low');
@@ -442,10 +586,10 @@ function buildApprovalMatrix(clauses, estimatedValue, docType, playbook) {
   const approvals = [
     {
       id: 'role-legal',
-      role: 'Commercial Legal Counsel',
-      assignee: 'Elena Rostova, Senior Counsel',
+      role: 'Legal Playbook Policy Check',
+      assignee: 'Playbook Policy Gate',
       required: true,
-      triggerReason: `Mandatory baseline legal review for ${docType} agreements`,
+      triggerReason: `Baseline policy review required for ${docType} agreements`,
       status: 'pending',
       updatedAt: null,
       comment: '',
@@ -455,10 +599,10 @@ function buildApprovalMatrix(clauses, estimatedValue, docType, playbook) {
   if (hasPrivacyRisk || docType === 'DPA') {
     approvals.push({
       id: 'role-infosec',
-      role: 'InfoSec & Privacy Lead',
-      assignee: 'Marcus Vance, CISO Office',
+      role: 'InfoSec & AI Privacy Policy Check',
+      assignee: 'Privacy Policy Gate',
       required: true,
-      triggerReason: 'Triggered by Data Privacy, Breach Notice, or Subprocessor deviations',
+      triggerReason: 'Triggered by Data Privacy, Breach Notice, or AI Training flags',
       status: 'pending',
       updatedAt: null,
       comment: '',
@@ -468,13 +612,13 @@ function buildApprovalMatrix(clauses, estimatedValue, docType, playbook) {
   if (estimatedValue >= playbook.cfoApprovalThresholdUsd || hasCommercialRisk) {
     approvals.push({
       id: 'role-finance',
-      role: 'VP Finance / Procurement',
-      assignee: 'Priya Nair, VP Finance',
+      role: 'Commercial & Finance Threshold Check',
+      assignee: 'Finance Policy Gate',
       required: true,
       triggerReason:
         estimatedValue >= playbook.cfoApprovalThresholdUsd
-          ? `Contract value ($${estimatedValue.toLocaleString()}) meets >= $${playbook.cfoApprovalThresholdUsd.toLocaleString()} threshold`
-          : 'Triggered by Payment / Auto-Renewal commercial deviation',
+          ? `Contract value ($${estimatedValue.toLocaleString()}) >= $${playbook.cfoApprovalThresholdUsd.toLocaleString()} threshold`
+          : 'Triggered by Payment / Auto-Renewal commercial terms',
       status: 'pending',
       updatedAt: null,
       comment: '',
@@ -484,10 +628,10 @@ function buildApprovalMatrix(clauses, estimatedValue, docType, playbook) {
   if (hasCritical && playbook.gcApprovalOnCritical) {
     approvals.push({
       id: 'role-gc',
-      role: 'General Counsel Escalation',
-      assignee: 'David Chen, General Counsel',
+      role: 'Critical Risk Escalation Check',
+      assignee: 'Executive Escalation Gate',
       required: true,
-      triggerReason: 'Escalated due to Critical Playbook violation (Indemnity / Liability / IP)',
+      triggerReason: 'Triggered by Critical Playbook violation (Indemnity / Liability / Privacy)',
       status: 'pending',
       updatedAt: null,
       comment: '',
@@ -498,20 +642,30 @@ function buildApprovalMatrix(clauses, estimatedValue, docType, playbook) {
 }
 
 function shortPartnerName(counterparty = '') {
-  return counterparty.split(/\s+/).slice(0, 2).join(' ') || 'Vendor';
+  return counterparty.split(/\s+/).slice(0, 2).join(' ') || 'Counterparty';
 }
 
-function extractObligations(clauses, dates, parties, estimatedValue, docType) {
+function extractRenewalNoticeDaysFromText(text = '') {
+  const m = text.match(/(?:\((\d{1,3})\)|(\d{1,3}))\s*(?:calendar\s+|business\s+)?days\s+prior\s+to\s+(?:the\s+end|expiration|renewal)/i)
+    || text.match(/non-renewal[^.]{0,120}?(?:\((\d{1,3})\)|(\d{1,3}))\s*(?:calendar\s+)?days/i);
+  return m ? Number(m[1] || m[2]) : null;
+}
+
+function extractPaymentDaysFromText(text = '') {
+  const m = text.match(/\bNet\s*(\d{1,3})\b|within\s*(\d{1,3})\s*(?:calendar\s+)?days\s+of\s+(?:invoice|receipt)/i);
+  return m ? Number(m[1] || m[2]) : null;
+}
+
+export function extractObligations(clauses, dates, parties, estimatedValue, docType, cleanText = '') {
   const obligations = [];
   const partner = shortPartnerName(parties.counterparty);
-  const exp = new Date(dates.expirationDate);
-  const renewalNoticeDate = new Date(exp);
-  renewalNoticeDate.setDate(renewalNoticeDate.getDate() - 30);
+  const exp = new Date(`${dates.expirationDate}T00:00:00Z`);
+  const extractedNotice = extractRenewalNoticeDaysFromText(cleanText);
+  const noticeDays = extractedNotice ?? 30;
+  const renewalNoticeDate = addDaysUtc(exp, -noticeDays);
 
-  // Near-term pre-execution / kick-off obligation derived from effective date (14 days before effectiveDate)
-  const effDate = new Date(dates.effectiveDate);
-  const kickoffCutoff = new Date(effDate);
-  kickoffCutoff.setDate(kickoffCutoff.getDate() - 14);
+  const effDate = new Date(`${dates.effectiveDate}T00:00:00Z`);
+  const kickoffCutoff = addDaysUtc(effDate, -14);
   if (docType === 'MSA' || docType === 'SOW') {
     obligations.push({
       id: 'ob-kickoff',
@@ -520,31 +674,31 @@ function extractObligations(clauses, dates, parties, estimatedValue, docType) {
       category: 'Onboarding Check',
       dueDate: kickoffCutoff.toISOString().slice(0, 10),
       sourceClause: '1',
-      description: `Complete pre-effective-date redline lock and vendor onboarding check for ${parties.counterparty} before ${dates.effectiveDate}.`,
+      description: `Verify redlines & onboarding controls for ${parties.counterparty} prior to ${dates.effectiveDate}.`,
       status: 'pending',
     });
   }
 
   obligations.push({
     id: 'ob-1',
-    title: `${partner} ${docType} — Non-Renewal Notice Cutoff`,
+    title: `${partner} ${docType} — Non-Renewal Notice Cutoff (${extractedNotice ? `${noticeDays}d extracted` : '30d default'})`,
     owner: 'Legal & Procurement',
     category: 'Renewal Notice',
     dueDate: renewalNoticeDate.toISOString().slice(0, 10),
     sourceClause: clauses.find((c) => c.category === 'Auto-Renewal & Term')?.sectionNumber || '2',
-    description: `Submit written non-renewal notice or execute renewal amendment for ${parties.counterparty} at least 30 days before ${dates.expirationDate}.`,
+    description: `Deliver non-renewal notice or amendment at least ${noticeDays} days before ${dates.expirationDate}.`,
     status: 'pending',
   });
 
   if (estimatedValue > 0) {
-    const payDate = new Date(dates.effectiveDate);
-    payDate.setDate(payDate.getDate() + 30);
+    const netDays = extractPaymentDaysFromText(cleanText) ?? 30;
+    const payDate = addDaysUtc(effDate, netDays);
     const payLabel =
       docType === 'SOW'
-        ? `${partner} — Staging Milestone Billing ($${estimatedValue.toLocaleString()})`
+        ? `${partner} — Milestone Invoice ($${estimatedValue.toLocaleString()}, Net-${netDays})`
         : docType === 'DPA'
-          ? `${partner} — Annual DPA Platform Fee ($${estimatedValue.toLocaleString()})`
-          : `${partner} — Subscription Invoice Due ($${estimatedValue.toLocaleString()})`;
+          ? `${partner} — DPA Processing Fee ($${estimatedValue.toLocaleString()}, Net-${netDays})`
+          : `${partner} — Subscription Invoice ($${estimatedValue.toLocaleString()}, Net-${netDays})`;
     obligations.push({
       id: 'ob-2',
       title: payLabel,
@@ -552,15 +706,14 @@ function extractObligations(clauses, dates, parties, estimatedValue, docType) {
       category: 'Payment',
       dueDate: payDate.toISOString().slice(0, 10),
       sourceClause: clauses.find((c) => c.category === 'Payment & Invoicing')?.sectionNumber || '1',
-      description: `Verify invoice terms against milestone / Net-30 schedule and settle approved balance with ${parties.counterparty}.`,
+      description: `Verify invoice terms against Net-${netDays} schedule for ${parties.counterparty}.`,
       status: 'pending',
     });
   }
 
   const secClause = clauses.find((c) => c.category === 'Data Privacy & Security');
   if (secClause || docType === 'DPA' || docType === 'MSA' || docType === 'License') {
-    const auditDate = new Date(dates.effectiveDate);
-    auditDate.setMonth(auditDate.getMonth() + 3);
+    const auditDate = addMonthsUtc(effDate, 3);
     obligations.push({
       id: 'ob-3',
       title: `${partner} — SOC 2 & Subprocessor Attestation`,
@@ -568,15 +721,14 @@ function extractObligations(clauses, dates, parties, estimatedValue, docType) {
       category: 'Compliance',
       dueDate: auditDate.toISOString().slice(0, 10),
       sourceClause: secClause?.sectionNumber || '6',
-      description: `Collect SOC 2 Type II report and confirm subprocessor change notifications for ${parties.counterparty}.`,
+      description: `Collect SOC 2 Type II report and subprocessor list for ${parties.counterparty}.`,
       status: 'pending',
     });
   }
 
   const slaClause = clauses.find((c) => c.category === 'Service Levels & Acceptance');
   if (slaClause) {
-    const qbrDate = new Date(dates.effectiveDate);
-    qbrDate.setMonth(qbrDate.getMonth() + 6);
+    const qbrDate = addMonthsUtc(effDate, 6);
     obligations.push({
       id: 'ob-4',
       title: `${partner} — SLA & Acceptance Review`,
@@ -584,7 +736,7 @@ function extractObligations(clauses, dates, parties, estimatedValue, docType) {
       category: 'SLA Reporting',
       dueDate: qbrDate.toISOString().slice(0, 10),
       sourceClause: slaClause.sectionNumber,
-      description: `Reconcile availability / deliverable metrics for ${parties.counterparty} and claim service credits if thresholds slipped.`,
+      description: `Reconcile availability / deliverable metrics for ${parties.counterparty}.`,
       status: 'pending',
     });
   }
@@ -592,53 +744,111 @@ function extractObligations(clauses, dates, parties, estimatedValue, docType) {
   return obligations;
 }
 
+export function calculateOverallRisk(clauses, missingClauses = []) {
+  if (!clauses.length) return 0;
+  const maxClauseRisk = clauses.reduce((m, c) => Math.max(m, c.riskScore), 15);
+  const violations = clauses.filter((c) => c.riskScore >= 40);
+  const avgViolation = violations.length
+    ? violations.reduce((s, c) => s + c.riskScore, 0) / violations.length
+    : 10;
+  return Math.min(
+    98,
+    Math.round(maxClauseRisk * 0.58 + avgViolation * 0.34 + missingClauses.length * 6)
+  );
+}
+
 export function runDeterministicCLMPipeline({ text, title, playbook = DEFAULT_PLAYBOOK, docTypeOverride }) {
-  const start = Date.now();
+  const t0 = performance.now();
   const cleanText = (text || '').trim();
+  const confidenceCheck = assessContractConfidence(cleanText);
+  const digest = computeNormalizedSha256(cleanText).slice(0, 16);
+
+  // Guard: If input clearly is NOT a contract (e.g., lunch email), return safe Low Confidence output without inventing deadlines
+  if (!confidenceCheck.isLikelyContract) {
+    const tEnd = performance.now();
+    return {
+      title: title || 'Unclassified / Non-Contract Input',
+      docType: 'Non-Contract',
+      isLikelyContract: false,
+      confidence: confidenceCheck.confidence,
+      confidenceWarning: confidenceCheck.warning,
+      parties: { customer: 'ContractIQ Holdings Corp.', counterparty: 'Not Detected' },
+      dates: { effectiveDate: 'Not Specified', expirationDate: 'Not Specified', termMonths: 0 },
+      estimatedValue: 0,
+      governingLaw: 'Not Specified',
+      sha256Prefix: digest,
+      overallRiskScore: 0,
+      riskGrade: 'Unclassified',
+      missingClauses: [],
+      executiveSummary: confidenceCheck.warning,
+      clauses: segmentClauses(cleanText).map((s, idx) => ({
+        id: `clause-${idx + 1}`,
+        sectionNumber: s.sectionNumber,
+        heading: 'Non-Contract Text',
+        category: 'Unclassified',
+        originalText: s.body,
+        proposedText: s.body,
+        diff: [{ type: 'equal', value: s.body }],
+        riskLevel: 'Low',
+        riskScore: 0,
+        playbookStatus: 'Compliant',
+        ruleViolated: null,
+        issueSummary: 'Input did not pass contract structure check.',
+        rationale: confidenceCheck.warning,
+        redlineStatus: 'not_needed',
+      })),
+      approvals: [],
+      execution: {
+        stage: 'Needs Classification',
+        signers: [],
+      },
+      obligations: [],
+      stageTimings: {
+        intakeMs: Math.max(1, Math.round((tEnd - t0) * 0.3)),
+        extractionMs: Math.max(1, Math.round((tEnd - t0) * 0.5)),
+        playbookMs: 0,
+        redlineMs: 0,
+        routingMs: 0,
+        ledgerMs: 0,
+        obligationsMs: 0,
+        totalMs: Math.max(1, Math.round(tEnd - t0)),
+      },
+    };
+  }
+
   const docType = docTypeOverride || detectDocType(cleanText);
   const parties = extractParties(cleanText);
   const dates = extractDates(cleanText);
   const estimatedValue = extractMoneyValue(cleanText);
   const governingLaw = extractGoverningLaw(cleanText);
-  const digest = crypto.createHash('sha256').update(cleanText).digest('hex').slice(0, 16);
+  const tIntake = performance.now();
 
   const rawSections = segmentClauses(cleanText);
-  const clauses = rawSections.map((sec, idx) => evaluateClauseAgainstPlaybook(sec, idx, playbook, docType));
+  const tExtract = performance.now();
 
-  // Missing mandatory clause check
+  const clauses = rawSections.map((sec, idx) =>
+    evaluateClauseAgainstPlaybook(sec, idx, playbook, docType)
+  );
+  const tPlaybook = performance.now();
+
   const presentCategories = new Set(clauses.map((c) => c.category));
   const missingClauses = [];
-  if (docType !== 'NDA' && !presentCategories.has('Data Privacy & Security')) {
+  if (docType !== 'NDA' && docType !== 'Amendment' && !presentCategories.has('Data Privacy & Security')) {
     missingClauses.push('Data Privacy & Breach Notification Addendum');
   }
   if (docType === 'MSA' && !presentCategories.has('Termination Rights') && !/terminat/i.test(cleanText)) {
-    missingClauses.push('Termination for Cause & Pro-Rata Refund');
+    missingClauses.push('Termination for Cause & Exit Remedies');
   }
 
-  const maxClauseRisk = clauses.reduce((m, c) => Math.max(m, c.riskScore), 20);
-  const avgViolation = clauses.filter((c) => c.riskScore >= 40).reduce((s, c) => s + c.riskScore, 0);
-  const violationCount = clauses.filter((c) => c.riskScore >= 40).length;
-  const overallRiskScore = Math.min(
-    98,
-    Math.round(maxClauseRisk * 0.58 + (violationCount ? (avgViolation / violationCount) * 0.34 : 10) + missingClauses.length * 6)
-  );
-
+  const overallRiskScore = calculateOverallRisk(clauses, missingClauses);
   const riskGrade =
     overallRiskScore >= 80 ? 'Critical' : overallRiskScore >= 60 ? 'High' : overallRiskScore >= 38 ? 'Moderate' : 'Low';
 
   const approvals = buildApprovalMatrix(clauses, estimatedValue, docType, playbook);
-  const obligations = extractObligations(clauses, dates, parties, estimatedValue, docType);
+  const tRoute = performance.now();
 
-  const stageTimings = {
-    intakeMs: 14,
-    extractionMs: 28,
-    playbookMs: 19,
-    redlineMs: 31,
-    routingMs: 9,
-    ledgerMs: 6,
-    obligationsMs: 12,
-    totalMs: Math.max(24, Date.now() - start + 95),
-  };
+  const obligations = extractObligations(clauses, dates, parties, estimatedValue, docType, cleanText);
+  const tDone = performance.now();
 
   const criticalCount = clauses.filter((c) => c.riskLevel === 'Critical').length;
   const highCount = clauses.filter((c) => c.riskLevel === 'High').length;
@@ -647,25 +857,152 @@ export function runDeterministicCLMPipeline({ text, title, playbook = DEFAULT_PL
   return {
     title: title || `${parties.counterparty} ${docType}`,
     docType,
+    isLikelyContract: true,
+    confidence: confidenceCheck.confidence,
+    confidenceWarning: null,
     parties,
-    dates,
+    dates: {
+      effectiveDate: dates.effectiveDate,
+      expirationDate: dates.expirationDate,
+      termMonths: dates.termMonths,
+    },
     estimatedValue,
     governingLaw,
     sha256Prefix: digest,
     overallRiskScore,
     riskGrade,
     missingClauses,
-    executiveSummary: `Classified as ${docType} with ${parties.counterparty}${estimatedValue ? ` ($${estimatedValue.toLocaleString()} value)` : ''}. Identified ${clauses.length} structured clauses: ${criticalCount} critical and ${highCount} high-severity deviations against ${playbook.name}. Generated ${redlineCount} surgical counter-proposals and routed ${approvals.length} required sign-off gates.`,
+    executiveSummary: `Classified as ${docType} with ${parties.counterparty}${estimatedValue ? ` ($${estimatedValue.toLocaleString()} value)` : ''}. Identified ${clauses.length} clauses: ${criticalCount} critical and ${highCount} high-severity deviations. Generated ${redlineCount} counter-proposals and routed ${approvals.length} policy checks.`,
     clauses,
     approvals,
     execution: {
       stage: redlineCount > 0 ? 'Redlining' : 'Pending Approval',
       signers: [
-        { party: parties.customer, signerName: 'General Counsel / Authorized Officer', signed: false, signedAt: null },
-        { party: parties.counterparty, signerName: 'Authorized Signatory', signed: false, signedAt: null },
+        { party: parties.customer, signerName: 'Internal Authorized Reviewer', signed: false, signedAt: null },
+        { party: parties.counterparty, signerName: 'Counterparty Signatory', signed: false, signedAt: null },
       ],
     },
     obligations,
-    stageTimings,
+    stageTimings: {
+      intakeMs: Math.max(1, Math.round(tIntake - t0)),
+      extractionMs: Math.max(1, Math.round(tExtract - tIntake)),
+      playbookMs: Math.max(1, Math.round(tPlaybook - tExtract)),
+      redlineMs: Math.max(1, Math.round((tPlaybook - tExtract) * 0.5)),
+      routingMs: Math.max(1, Math.round(tRoute - tPlaybook)),
+      ledgerMs: 1,
+      obligationsMs: Math.max(1, Math.round(tDone - tRoute)),
+      totalMs: Math.max(1, Math.round(tDone - t0)),
+    },
   };
+}
+
+/**
+ * Migration Readiness Assessment Engine:
+ * Evaluates legacy batch files for duplicates (real SHA-256), orphaned SOWs/Addendums
+ * lacking an active parent MSA, missing critical metadata fields, and overall readiness state.
+ */
+export function assessMigrationReadiness(items = [], existingContracts = [], playbook = DEFAULT_PLAYBOOK) {
+  const existingHashes = new Set(
+    existingContracts.map((c) => computeNormalizedSha256(c.rawText || c.title).slice(0, 16))
+  );
+  const existingCounterpartyMsas = new Set(
+    existingContracts
+      .filter((c) => c.docType === 'MSA')
+      .map((c) => (c.parties?.counterparty || '').toLowerCase())
+  );
+
+  // Also register MSAs present inside this batch
+  const batchMsaCounterparties = new Set();
+  for (const item of items) {
+    const clean = (item.text || '').trim();
+    if (assessContractConfidence(clean).isLikelyContract && detectDocType(clean) === 'MSA') {
+      batchMsaCounterparties.add(extractParties(clean).counterparty.toLowerCase());
+    }
+  }
+
+  const seenBatchHashes = new Set();
+  return items.map((item) => {
+    const clean = (item.text || '').trim();
+    const sha16 = computeNormalizedSha256(clean).slice(0, 16);
+    const conf = assessContractConfidence(clean);
+
+    if (!conf.isLikelyContract) {
+      return {
+        title: item.title || 'Unnamed Document',
+        sha256Prefix: sha16,
+        readiness: 'needs_review',
+        isDuplicate: false,
+        orphanedParent: false,
+        missingFields: ['Valid Contract Structure'],
+        docType: 'Non-Contract',
+        counterparty: 'Not Detected',
+        estimatedValue: 0,
+        riskScore: 0,
+        summary: conf.warning,
+        text: clean,
+      };
+    }
+
+    const isDuplicate = existingHashes.has(sha16) || seenBatchHashes.has(sha16);
+    seenBatchHashes.add(sha16);
+
+    const docType = item.docTypeOverride || detectDocType(clean);
+    const parties = extractParties(clean);
+    const dates = extractDates(clean);
+    const estimatedValue = extractMoneyValue(clean);
+    const governingLaw = extractGoverningLaw(clean);
+    const analysis = runDeterministicCLMPipeline({
+      text: clean,
+      title: item.title,
+      playbook,
+      docTypeOverride: docType,
+    });
+
+    const missingFields = [];
+    if (!dates.explicitDateFound) missingFields.push('Effective Date');
+    if (!dates.explicitTermFound) missingFields.push('Contract Term');
+    if (governingLaw === 'Not Specified') missingFields.push('Governing Law');
+    if (docType !== 'NDA' && estimatedValue === 0) missingFields.push('Monetary Value');
+    if (parties.counterparty === 'Unspecified Counterparty') missingFields.push('Counterparty Name');
+
+    const referencesParent = /forms part of.*master services agreement|governed by.*master services agreement|under the msa/i.test(clean);
+    const cptyLower = parties.counterparty.toLowerCase();
+    const hasParentMsa =
+      existingCounterpartyMsas.has(cptyLower) || batchMsaCounterparties.has(cptyLower);
+    const orphanedParent =
+      (docType === 'SOW' || docType === 'DPA' || docType === 'Amendment' || referencesParent) &&
+      !hasParentMsa;
+
+    let readiness = 'ready';
+    if (isDuplicate) {
+      readiness = 'duplicate';
+    } else if (orphanedParent || missingFields.length >= 2 || analysis.overallRiskScore >= 80) {
+      readiness = 'needs_review';
+    } else if (missingFields.length === 1 || analysis.overallRiskScore >= 40) {
+      readiness = 'fixable';
+    }
+
+    return {
+      title: analysis.title,
+      sha256Prefix: sha16,
+      readiness,
+      isDuplicate,
+      orphanedParent,
+      missingFields,
+      docType,
+      counterparty: parties.counterparty,
+      estimatedValue,
+      riskScore: analysis.overallRiskScore,
+      deadlinesCount: analysis.obligations.length,
+      summary: isDuplicate
+        ? `Exact SHA-256 match (${sha16}) already stored in Contracts Vault.`
+        : orphanedParent
+          ? `Orphaned ${docType}: references a parent MSA for ${parties.counterparty} that is missing from Vault.`
+          : missingFields.length > 0
+            ? `Missing ${missingFields.join(', ')}; Risk ${analysis.overallRiskScore}/100.`
+            : `Complete metadata; Risk ${analysis.overallRiskScore}/100.`,
+      text: clean,
+      docTypeOverride: docType,
+    };
+  });
 }

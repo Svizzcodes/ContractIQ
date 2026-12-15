@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 import { SAMPLE_CONTRACTS } from './data/sampleContracts.js';
-import { computeWordDiff } from './services/clmDeterministicEngine.js';
+import { assessMigrationReadiness, computeWordDiff } from './services/clmDeterministicEngine.js';
 import { maskSecret, probeProvider, runWithFallback } from './services/llmRouter.js';
 import { getEffectiveProviderState, readDb, writeDb } from './services/store.js';
 
@@ -189,6 +189,27 @@ app.post('/api/contracts/extract-file', upload.single('file'), async (req, res) 
   } catch (err) {
     res.status(500).json({ error: `Document extraction failed: ${err.message}` });
   }
+});
+
+app.post('/api/migration/assess', (req, res) => {
+  const { items } = req.body || {};
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'Provide at least one contract item to assess.' });
+  }
+  const db = readDb();
+  const assessed = assessMigrationReadiness(items, db.contracts, db.playbook);
+  res.json({
+    assessedAt: new Date().toISOString(),
+    summary: {
+      total: assessed.length,
+      ready: assessed.filter((a) => a.readiness === 'ready').length,
+      fixable: assessed.filter((a) => a.readiness === 'fixable').length,
+      needsReview: assessed.filter((a) => a.readiness === 'needs_review').length,
+      duplicates: assessed.filter((a) => a.readiness === 'duplicate').length,
+      orphanedParents: assessed.filter((a) => a.orphanedParent).length,
+    },
+    items: assessed,
+  });
 });
 
 app.get('/api/contracts', (_req, res) => {

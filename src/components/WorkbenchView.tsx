@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Check,
@@ -7,6 +8,7 @@ import {
   Download,
   FileText,
   FileUp,
+  Network,
   Play,
   Plus,
   Sliders,
@@ -14,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { KnowledgeGraphModal } from './KnowledgeGraphModal';
 import { exportContractPdf } from '../utils/exportContractPdf';
 import type {
   ContractClause,
@@ -92,6 +95,7 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
   const [step, setStep] = useState<WizardStep>(1);
   const [showUploadBox, setShowUploadBox] = useState(false);
   const [showPlaybookModal, setShowPlaybookModal] = useState(false);
+  const [showKnowledgeGraph, setShowKnowledgeGraph] = useState(false);
   const [reviewerName, setReviewerName] = useState('Authorized Reviewer');
 
   const [intakeTitle, setIntakeTitle] = useState('');
@@ -158,7 +162,7 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
       });
       onContractCreated(created);
       setShowUploadBox(false);
-      setStep(2);
+      if (created.isLikelyContract !== false) setStep(2);
     } catch (err) {
       setIntakeError(err instanceof Error ? err.message : 'File extraction failed');
     } finally {
@@ -178,7 +182,7 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
       });
       onContractCreated(created);
       setShowUploadBox(false);
-      setStep(2);
+      if (created.isLikelyContract !== false) setStep(2);
     } catch (err) {
       setIntakeError(err instanceof Error ? err.message : 'Could not analyze contract');
     } finally {
@@ -203,7 +207,7 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
       setShowUploadBox(false);
       setIntakeTitle('');
       setIntakeText('');
-      setStep(2);
+      if (created.isLikelyContract !== false) setStep(2);
     } catch (err) {
       setIntakeError(err instanceof Error ? err.message : 'Could not analyze contract');
     } finally {
@@ -328,6 +332,14 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
             <button type="button" className="btn-wb-subtle" onClick={openPlaybookDialog}>
               <Sliders size={14} />
               <span>Company Rules</span>
+            </button>
+            <button
+              type="button"
+              className="btn-wb-subtle"
+              onClick={() => setShowKnowledgeGraph(true)}
+            >
+              <Network size={14} />
+              <span>Knowledge Graph</span>
             </button>
           </div>
         </div>
@@ -468,6 +480,16 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
               </div>
             ) : (
               <div className="wizard-card">
+                {activeContract.isLikelyContract === false && (
+                  <div className="low-confidence-alert" role="alert">
+                    <AlertTriangle size={18} />
+                    <div>
+                      <strong>Low Confidence — Does Not Look Like a Contract</strong>
+                      <p>{activeContract.confidenceWarning}</p>
+                    </div>
+                  </div>
+                )}
+
                 <div className="wizard-summary-box">
                   <h3>{activeContract.title}</h3>
                   <p className="wizard-plain-summary">
@@ -661,19 +683,19 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
                 </span>
                 <h2>
                   {isExecuted
-                    ? 'Ready: Safe, Signed & Branded PDF Ready'
-                    : 'Approve your clean terms and download the Branded PDF'}
+                    ? 'Internally Signed Off, Locked & Ready'
+                    : 'Record internal sign-off and export the Action Brief PDF'}
                 </h2>
                 <p>
                   Risk reduced from <strong>{activeContract.overallRiskScore}</strong> to{' '}
                   <strong>{residualScore}/100</strong> · <strong>{acceptedCount}</strong> fixes
-                  applied · <strong>{activeContract.obligations.length}</strong> renewal dates
+                  applied · <strong>{activeContract.obligations.length}</strong> deadlines
                   scheduled.
                 </p>
 
                 {!isExecuted && (
                   <label className="reviewer-signoff-field">
-                    <span>Signing Off As (Your Name / Role)</span>
+                    <span>Policy Sign-Off As (Internal Reviewer Record)</span>
                     <input
                       type="text"
                       className="wb-input"
@@ -695,10 +717,10 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
                   <Download size={16} />
                   <span>
                     {busyAction === 'finalize'
-                      ? 'Finalizing...'
+                      ? 'Saving...'
                       : isExecuted
                         ? 'Download Branded Purple PDF'
-                        : 'Sign, Lock & Download Branded PDF'}
+                        : 'Record Sign-Off & Download PDF'}
                   </span>
                 </button>
               </div>
@@ -1009,6 +1031,13 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
           </div>
         )}
       </dialog>
+
+      <KnowledgeGraphModal
+        open={showKnowledgeGraph}
+        onClose={() => setShowKnowledgeGraph(false)}
+        playbook={playbook}
+        activeContract={activeContract}
+      />
     </main>
   );
 };

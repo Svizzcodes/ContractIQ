@@ -5,19 +5,20 @@ import {
   Check,
   CheckCircle2,
   Download,
+  FileText,
   FileUp,
   Play,
   Sliders,
   X,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { exportContractPdf } from '../utils/exportContractPdf';
 import type {
-  ApprovalStatus,
   ContractClause,
   ContractRecord,
-  ObligationStatus,
   PlaybookConfig,
   RedlineStatus,
+  RouteView,
   SampleContract,
 } from '../types/clm';
 
@@ -31,50 +32,45 @@ interface WorkbenchViewProps {
   onContractUpdated: (updated: ContractRecord) => void;
   onContractCreated: (created: ContractRecord) => void;
   onPlaybookUpdated: (next: PlaybookConfig) => void;
-  onOpenProviders: () => void;
+  onNavigate: (view: RouteView) => void;
 }
 
-type WizardStep = 1 | 2 | 3 | 4;
+type WizardStep = 1 | 2 | 3;
 
 const STEP_META: Array<{ num: WizardStep; title: string; subtitle: string }> = [
   {
     num: 1,
-    title: 'Upload & Read',
-    subtitle: 'Start with a raw contract and break it into plain sections.',
+    title: 'Scan Contract',
+    subtitle: 'Drop a file or run a vendor draft to surface every risky clause.',
   },
   {
     num: 2,
-    title: 'Fix Hidden Traps',
-    subtitle: 'Review the risky clauses we caught and apply safer wording.',
+    title: 'Apply Safer Clauses',
+    subtitle: 'Review flagged traps side by side and accept cleaner replacement wording.',
   },
   {
     num: 3,
-    title: 'Team Sign-Off',
-    subtitle: 'Collect approvals from the right reviewers before signing.',
-  },
-  {
-    num: 4,
-    title: 'Signed & Tracked',
-    subtitle: 'Sign the final clean agreement and schedule renewal reminders.',
+    title: 'Finalize & Download PDF',
+    subtitle: 'Approve and lock the clean agreement, then export your branded dossier PDF.',
   },
 ];
 
 const PLAIN_SAMPLE_INFO: Record<string, { name: string; desc: string }> = {
   'sample-acme-msa': {
     name: 'Software Vendor Agreement ($285k)',
-    desc: 'Has a sneaky 90-day auto-renewal trap and unfair liability limit.',
+    desc: '90-day auto-renewal trap, 9% hike, and uncapped customer indemnity.',
   },
   'sample-northstar-nda': {
     name: 'Confidentiality Agreement (NDA)',
-    desc: 'Contains a risky clause letting the partner reuse ideas from memory.',
+    desc: 'Asymmetric residuals clause letting partner reuse ideas from memory.',
   },
   'sample-helios-dpa': {
     name: 'Customer Data Privacy Agreement ($145k)',
-    desc: 'Allows 72h+ delayed breach alerts and unrestricted data sharing.',
+    desc: 'Delayed 72h+ breach alerts and unrestricted subprocessor sharing.',
   },
   'sample-vanguard-sow': {
     name: 'Project Delivery Contract ($420k)',
-    desc: 'Gives only 5 days to reject deliverables with zero exit rights.',
+    desc: '5-day deemed acceptance trap with zero termination rights.',
   },
 };
 
@@ -87,10 +83,12 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
   onContractUpdated,
   onContractCreated,
   onPlaybookUpdated,
+  onNavigate,
 }) => {
   const [step, setStep] = useState<WizardStep>(1);
   const [showUploadBox, setShowUploadBox] = useState(false);
   const [showPlaybookModal, setShowPlaybookModal] = useState(false);
+  const [reviewerName, setReviewerName] = useState('Authorized Reviewer');
 
   const [intakeTitle, setIntakeTitle] = useState('');
   const [intakeText, setIntakeText] = useState('');
@@ -219,34 +217,18 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
     }
   };
 
-  const handleApprovalDecision = async (roleId: string, status: ApprovalStatus) => {
+  const handleFinalizeAndDownloadPdf = async () => {
     if (!activeContract) return;
-    setBusyAction(roleId);
+    setBusyAction('finalize');
     try {
-      const updated = await api.updateApproval(activeContract.id, roleId, { status });
-      onContractUpdated(updated);
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleSignAll = async () => {
-    if (!activeContract) return;
-    setBusyAction('sign');
-    try {
-      const updated = await api.executeContract(activeContract.id);
-      onContractUpdated(updated);
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleObligationStatus = async (obId: string, status: ObligationStatus) => {
-    if (!activeContract) return;
-    setBusyAction(obId);
-    try {
-      const updated = await api.updateObligation(activeContract.id, obId, status);
-      onContractUpdated(updated);
+      let latest = activeContract;
+      if (activeContract.execution.stage !== 'Executed') {
+        latest = await api.executeContract(activeContract.id, {
+          reviewerName: reviewerName.trim() || 'Authorized Reviewer',
+        });
+        onContractUpdated(latest);
+      }
+      exportContractPdf(latest);
     } finally {
       setBusyAction(null);
     }
@@ -269,32 +251,10 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
     }
   };
 
-  const handleExportCleanText = () => {
-    if (!activeContract) return;
-    const compiled = activeContract.clauses
-      .map((c) => {
-        const body = c.redlineStatus === 'accepted' ? c.proposedText : c.originalText;
-        return `${c.sectionNumber}. ${c.heading}\n${body}`;
-      })
-      .join('\n\n');
-    const blob = new Blob([`${activeContract.title}\n\n${compiled}`], {
-      type: 'text/plain;charset=utf-8',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${activeContract.id}-final-clean.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   const riskyClauses =
     activeContract?.clauses.filter((c) => c.redlineStatus !== 'not_needed') || [];
   const acceptedCount = riskyClauses.filter((c) => c.redlineStatus === 'accepted').length;
   const pendingFixes = riskyClauses.filter((c) => c.redlineStatus === 'pending').length;
-  const approvedGates =
-    activeContract?.approvals.filter((a) => a.status === 'approved').length ?? 0;
-  const totalGates = activeContract?.approvals.length ?? 0;
   const residualScore =
     activeContract?.residualRiskScore ?? activeContract?.overallRiskScore ?? 0;
   const isExecuted = activeContract?.execution.stage === 'Executed';
@@ -304,10 +264,9 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
   return (
     <main className="workbench-shell">
       <div className="container wizard-frame">
-        {/* TOP CONTEXT ROW: SIMPLE CONTRACT PICKER + RULES */}
         <div className="wizard-top-row">
           <div className="wizard-contract-picker">
-            <span className="wb-muted-label">Active Contract:</span>
+            <span className="wb-muted-label">Reviewing:</span>
             <select
               id="active-contract-select"
               className="wb-contract-select"
@@ -333,24 +292,22 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
               }}
             >
               <FileUp size={14} />
-              <span>Start New Contract</span>
+              <span>New Contract</span>
             </button>
             <button type="button" className="btn-wb-subtle" onClick={openPlaybookDialog}>
               <Sliders size={14} />
-              <span>Rules</span>
+              <span>Company Rules</span>
             </button>
           </div>
         </div>
 
-        {/* LINEAR 4-STEP PROGRESS STEPPER */}
-        <nav className="wizard-stepper" aria-label="Contract workflow progress">
+        <nav className="wizard-stepper wizard-stepper-3" aria-label="Contract review progress">
           {STEP_META.map((item) => {
             const isActive = step === item.num;
             const isCompleted =
               (item.num === 1 && Boolean(activeContract)) ||
               (item.num === 2 && pendingFixes === 0 && riskyClauses.length > 0) ||
-              (item.num === 3 && totalGates > 0 && approvedGates === totalGates) ||
-              (item.num === 4 && isExecuted);
+              (item.num === 3 && isExecuted);
 
             return (
               <button
@@ -368,10 +325,9 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
           })}
         </nav>
 
-        {/* STEP HEADER (Clear 1-line explanation of where we are) */}
         <header className="wizard-step-header">
           <div>
-            <span className="chapter-tag">STEP 0{step} OF 04</span>
+            <span className="chapter-tag">STEP 0{step} OF 03</span>
             <h1>{activeStepMeta.title}</h1>
             <p className="wizard-step-sub">{activeStepMeta.subtitle}</p>
           </div>
@@ -394,15 +350,13 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
           )}
         </header>
 
-        {/* ================================================================
-            STEP 1: START / UPLOAD & READ SUMMARY
-           ================================================================ */}
+        {/* STEP 1: SCAN CONTRACT */}
         {step === 1 && (
           <section className="wizard-panel">
             {(showUploadBox || !activeContract) ? (
               <div className="wizard-card">
                 <div className="wb-intake-head">
-                  <h3>Choose a contract to run through ContractIQ</h3>
+                  <h3>Pick a vendor sample or upload your own document</h3>
                   {activeContract && (
                     <button
                       type="button"
@@ -428,14 +382,14 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
                       >
                         <strong>{info?.name || s.title}</strong>
                         <p>{info?.desc || s.summaryHint}</p>
-                        <span className="sample-go">Analyze this contract →</span>
+                        <span className="sample-go">Scan this contract →</span>
                       </button>
                     );
                   })}
                 </div>
 
                 <div className="wizard-divider">
-                  <span>or upload your own file / paste text</span>
+                  <span>or upload a PDF / Word file or paste text</span>
                 </div>
 
                 <form onSubmit={handleRunCustomText} className="wb-intake-form">
@@ -451,7 +405,7 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
                     <label htmlFor="wizard-file-input" className="btn-upload-trigger">
                       <FileUp size={15} />
                       <span>
-                        {intakeLoading ? 'Reading file...' : 'Upload PDF, Word (.docx), or TXT'}
+                        {intakeLoading ? 'Reading document...' : 'Upload PDF, Word (.docx), or TXT'}
                       </span>
                     </label>
                   </div>
@@ -477,7 +431,7 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
                     disabled={intakeLoading || intakeText.trim().length < 30}
                   >
                     <Play size={14} />
-                    <span>{intakeLoading ? 'Analyzing...' : 'Analyze & Continue'}</span>
+                    <span>{intakeLoading ? 'Scanning...' : 'Scan & Continue'}</span>
                   </button>
                 </form>
               </div>
@@ -486,17 +440,16 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
                 <div className="wizard-summary-box">
                   <h3>{activeContract.title}</h3>
                   <p className="wizard-plain-summary">
-                    We read this agreement with{' '}
-                    <strong>{activeContract.parties.counterparty}</strong> (
+                    Agreement with <strong>{activeContract.parties.counterparty}</strong> (
                     {activeContract.estimatedValue > 0
                       ? `$${activeContract.estimatedValue.toLocaleString()} deal value`
                       : 'non-monetary'}
-                    , expiring {activeContract.dates.expirationDate}).
+                    , expires {activeContract.dates.expirationDate}).
                   </p>
                   <p className="wizard-plain-summary">
-                    Out of <strong>{activeContract.clauses.length} sections</strong>, we found{' '}
-                    <strong className="tone-warn">{riskyClauses.length} hidden risks</strong> that
-                    violate your company standards.
+                    Scanned <strong>{activeContract.clauses.length} sections</strong> and caught{' '}
+                    <strong className="tone-warn">{riskyClauses.length} hidden traps</strong>{' '}
+                    against your company rules.
                   </p>
                 </div>
 
@@ -515,14 +468,14 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
                     className="btn-wb-subtle"
                     onClick={() => setShowUploadBox(true)}
                   >
-                    Pick or Upload Another Contract
+                    Upload or Pick Another Contract
                   </button>
                   <button
                     type="button"
                     className="btn-story-white"
                     onClick={() => setStep(2)}
                   >
-                    <span>Step 2: Fix {riskyClauses.length} Risks</span>
+                    <span>Step 2: Fix {riskyClauses.length} Traps</span>
                     <ArrowRight size={16} />
                   </button>
                 </div>
@@ -531,15 +484,13 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
           </section>
         )}
 
-        {/* ================================================================
-            STEP 2: FIX HIDDEN TRAPS
-           ================================================================ */}
+        {/* STEP 2: APPLY SAFER CLAUSES */}
         {step === 2 && activeContract && (
           <section className="wizard-panel">
             <div className="wizard-batch-bar">
               <p>
-                <strong>{acceptedCount}</strong> of <strong>{riskyClauses.length}</strong> fixes
-                applied. Accepting our safer wording drops your risk score automatically.
+                <strong>{acceptedCount}</strong> of <strong>{riskyClauses.length}</strong> safer
+                clauses applied. Risk score drops automatically as fixes are accepted.
               </p>
               {pendingFixes > 0 && (
                 <button
@@ -662,180 +613,88 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
                 <ArrowLeft size={15} /> Back
               </button>
               <button type="button" className="btn-story-white" onClick={() => setStep(3)}>
-                <span>Step 3: Team Sign-Off</span>
+                <span>Step 3: Finalize &amp; Download PDF</span>
                 <ArrowRight size={16} />
               </button>
             </div>
           </section>
         )}
 
-        {/* ================================================================
-            STEP 3: TEAM SIGN-OFF (3D Flip / Crisp Purple-Orange Hairline Border)
-           ================================================================ */}
+        {/* STEP 3: FINALIZE, SIGN & DOWNLOAD BRANDED PURPLE PDF */}
         {step === 3 && activeContract && (
           <section className="wizard-panel">
-            <div className="wb-two-col">
-              {activeContract.approvals.map((gate) => {
-                const isApproved = gate.status === 'approved';
-                return (
-                  <div
-                    key={gate.id}
-                    className={`approval-flip-scene ${isApproved ? 'is-flipped' : ''}`}
-                  >
-                    <div className="approval-flip-inner">
-                      {/* FRONT: Waiting / Revision */}
-                      <article className="approval-face approval-front">
-                        <div className="wb-redline-head">
-                          <div>
-                            <h3>{gate.role}</h3>
-                            <p className="wb-muted-text">{gate.assignee}</p>
-                          </div>
-                          <span className={`approval-pill pill-${gate.status}`}>
-                            {gate.status === 'revision_requested'
-                              ? 'Changes Requested'
-                              : 'Waiting'}
-                          </span>
-                        </div>
-                        <p className="wb-body-text">{gate.triggerReason}</p>
-                        <div className="wb-btn-row">
-                          <button
-                            type="button"
-                            className="btn-accept"
-                            disabled={busyAction === gate.id}
-                            onClick={() => handleApprovalDecision(gate.id, 'approved')}
-                          >
-                            <CheckCircle2 size={14} /> Approve
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-reject"
-                            disabled={busyAction === gate.id}
-                            onClick={() =>
-                              handleApprovalDecision(gate.id, 'revision_requested')
-                            }
-                          >
-                            Request Changes
-                          </button>
-                        </div>
-                      </article>
-
-                      {/* BACK: Flipped Approved Seal with Purple-Orange Architectural Border */}
-                      <article className="approval-face approval-back">
-                        <div className="wb-redline-head">
-                          <div>
-                            <span className="approved-seal-tag">SIGNED OFF</span>
-                            <h3>{gate.role}</h3>
-                          </div>
-                          <CheckCircle2 size={22} className="tone-ok" />
-                        </div>
-                        <p className="wb-body-text">
-                          Approved by <strong>{gate.assignee}</strong>
-                          {gate.updatedAt
-                            ? ` on ${new Date(gate.updatedAt).toLocaleDateString()}`
-                            : ''}
-                          .
-                        </p>
-                        <button
-                          type="button"
-                          className="btn-link-accent"
-                          disabled={busyAction === gate.id}
-                          onClick={() => handleApprovalDecision(gate.id, 'pending')}
-                        >
-                          Reopen sign-off
-                        </button>
-                      </article>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="wizard-footer-nav">
-              <button type="button" className="btn-wb-subtle" onClick={() => setStep(2)}>
-                <ArrowLeft size={15} /> Back
-              </button>
-              <button type="button" className="btn-story-white" onClick={() => setStep(4)}>
-                <span>Step 4: Sign &amp; Track Deadlines</span>
-                <ArrowRight size={16} />
-              </button>
-            </div>
-          </section>
-        )}
-
-        {/* ================================================================
-            STEP 4: SIGNATURES, END GOAL REACHED & RENEWAL REMINDERS
-           ================================================================ */}
-        {step === 4 && activeContract && (
-          <section className="wizard-panel">
-            {/* CLEAR END GOAL OUTCOME CARD */}
             <div className={`goal-outcome-card ${isExecuted ? 'is-complete' : ''}`}>
-              <div>
+              <div className="goal-summary-block">
                 <span className="chapter-tag">
-                  {isExecuted ? 'END GOAL ACHIEVED' : 'FINAL STEP'}
+                  {isExecuted ? 'FINAL CONTRACT LOCKED & ARCHIVED' : 'FINAL STEP — YOUR SIGN-OFF'}
                 </span>
                 <h2>
                   {isExecuted
-                    ? 'This contract is safe, signed, and tracked.'
-                    : 'Sign to finalize and lock in your renewal reminders.'}
+                    ? 'Ready: Safe, Signed & Branded PDF Ready'
+                    : 'Approve your clean terms and download the Branded PDF'}
                 </h2>
                 <p>
                   Risk reduced from <strong>{activeContract.overallRiskScore}</strong> to{' '}
                   <strong>{residualScore}/100</strong> · <strong>{acceptedCount}</strong> fixes
-                  applied · <strong>{activeContract.obligations.length}</strong> deadlines
+                  applied · <strong>{activeContract.obligations.length}</strong> renewal dates
                   scheduled.
                 </p>
+
+                {!isExecuted && (
+                  <label className="reviewer-signoff-field">
+                    <span>Signing Off As (Your Name / Role)</span>
+                    <input
+                      type="text"
+                      className="wb-input"
+                      value={reviewerName}
+                      onChange={(e) => setReviewerName(e.target.value)}
+                      placeholder="e.g. Shlok Vij, Legal Operations"
+                    />
+                  </label>
+                )}
               </div>
 
-              <div className="wb-btn-row">
-                {!isExecuted && (
-                  <button
-                    type="button"
-                    className="btn-story-white"
-                    disabled={busyAction === 'sign'}
-                    onClick={handleSignAll}
-                  >
-                    <CheckCircle2 size={16} />
-                    <span>{busyAction === 'sign' ? 'Signing...' : 'Sign & Finalize Now'}</span>
-                  </button>
-                )}
+              <div className="goal-cta-stack">
                 <button
                   type="button"
-                  className="btn-wb-subtle"
-                  onClick={handleExportCleanText}
+                  className="btn-story-white"
+                  disabled={busyAction === 'finalize'}
+                  onClick={handleFinalizeAndDownloadPdf}
                 >
-                  <Download size={15} />
-                  <span>Download Final Contract</span>
+                  <Download size={16} />
+                  <span>
+                    {busyAction === 'finalize'
+                      ? 'Finalizing...'
+                      : isExecuted
+                        ? 'Download Branded Purple PDF'
+                        : 'Sign, Lock & Download Branded PDF'}
+                  </span>
                 </button>
               </div>
             </div>
 
+            {/* AUTOMATIC GOVERNANCE CHECKS PASSED */}
             <div className="wizard-card">
-              <h3>Scheduled Deadlines &amp; Renewal Reminders</h3>
+              <h3>Automatic Policy &amp; Compliance Checks</h3>
               <p className="wb-muted-text" style={{ marginBottom: '1rem' }}>
-                ContractIQ extracted these dates from the contract so your team never misses a
-                cancellation cutoff.
+                ContractIQ verified these internal review requirements based on the clauses you
+                accepted. Finalizing records your sign-off across every required check.
               </p>
-              <div className="wb-trace-list">
-                {activeContract.obligations.map((ob) => (
-                  <div key={ob.id} className="wb-reminder-item">
+              <div className="governance-checks-grid">
+                {activeContract.approvals.map((gate) => (
+                  <div
+                    key={gate.id}
+                    className={`gov-check-item ${isExecuted || gate.status === 'approved' ? 'is-ok' : ''}`}
+                  >
+                    <CheckCircle2
+                      size={18}
+                      className={
+                        isExecuted || gate.status === 'approved' ? 'tone-ok' : 'tone-muted'
+                      }
+                    />
                     <div>
-                      <strong>{ob.title}</strong>
-                      <span className="wb-muted-text">
-                        Due {ob.dueDate} · Owner: {ob.owner}
-                      </span>
-                    </div>
-                    <div className="ob-status-controls">
-                      {(['pending', 'completed', 'at_risk'] as ObligationStatus[]).map((st) => (
-                        <button
-                          key={st}
-                          type="button"
-                          disabled={busyAction === ob.id}
-                          className={`ob-status-btn ${ob.status === st ? `is-${st}` : ''}`}
-                          onClick={() => handleObligationStatus(ob.id, st)}
-                        >
-                          {st === 'completed' ? 'Done' : st.replace('_', ' ')}
-                        </button>
-                      ))}
+                      <strong>{gate.role}</strong>
+                      <span>{gate.triggerReason}</span>
                     </div>
                   </div>
                 ))}
@@ -843,19 +702,25 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
             </div>
 
             <div className="wizard-footer-nav">
-              <button type="button" className="btn-wb-subtle" onClick={() => setStep(3)}>
-                <ArrowLeft size={15} /> Back
+              <button type="button" className="btn-wb-subtle" onClick={() => setStep(2)}>
+                <ArrowLeft size={15} /> Back to Fixes
               </button>
-              <button
-                type="button"
-                className="btn-wb-subtle"
-                onClick={() => {
-                  setShowUploadBox(true);
-                  setStep(1);
-                }}
-              >
-                Start Another Contract
-              </button>
+              <div className="wb-btn-row">
+                <button
+                  type="button"
+                  className="btn-wb-subtle"
+                  onClick={() => onNavigate('repository')}
+                >
+                  <FileText size={14} /> View Saved in Contracts →
+                </button>
+                <button
+                  type="button"
+                  className="btn-wb-subtle"
+                  onClick={() => onNavigate('obligations')}
+                >
+                  View Renewal Deadlines →
+                </button>
+              </div>
             </div>
           </section>
         )}

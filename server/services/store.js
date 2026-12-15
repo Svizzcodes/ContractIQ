@@ -8,7 +8,9 @@ import {
 } from './clmDeterministicEngine.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DB_PATH = path.join(__dirname, '..', 'data', 'db.json');
+const DB_PATH = process.env.VERCEL
+  ? '/tmp/contractiq-db.json'
+  : path.join(__dirname, '..', 'data', 'db.json');
 
 function buildInitialSeed() {
   const playbook = { ...DEFAULT_PLAYBOOK };

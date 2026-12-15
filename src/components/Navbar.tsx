@@ -6,7 +6,6 @@ import type { RouteView } from '../types/clm';
 interface NavbarProps {
   activeView: RouteView;
   onNavigate: (view: RouteView, sectionId?: string) => void;
-  onOpenProviders: () => void;
 }
 
 const NAV_ITEMS: Array<{
@@ -25,7 +24,6 @@ const NAV_ITEMS: Array<{
 export const Navbar: React.FC<NavbarProps> = ({
   activeView,
   onNavigate,
-  onOpenProviders,
 }) => {
   const headerRef = useRef<HTMLElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
@@ -150,14 +148,6 @@ export const Navbar: React.FC<NavbarProps> = ({
         </nav>
 
         <div className="header-actions">
-          <button
-            type="button"
-            className="btn-nav-subtle"
-            onClick={onOpenProviders}
-          >
-            API Keys
-          </button>
-
           <button
             type="button"
             className="btn-primary-nav"

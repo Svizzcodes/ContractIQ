@@ -1,10 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from './api/client';
-import { ArchitectureView } from './components/ArchitectureView';
 import { LandingPage } from './components/LandingPage';
 import { Navbar } from './components/Navbar';
 import { ObligationsView } from './components/ObligationsView';
-import { ProviderDialog } from './components/ProviderDialog';
 import { RepositoryView } from './components/RepositoryView';
 import { WorkbenchView } from './components/WorkbenchView';
 import { WormholePortal } from './components/WormholePortal';
@@ -13,7 +11,6 @@ import type {
   ObligationItem,
   ObligationStatus,
   PlaybookConfig,
-  ProviderSummary,
   RouteView,
   SampleContract,
 } from './types/clm';
@@ -26,8 +23,6 @@ export function App() {
   const [activeContractId, setActiveContractId] = useState<string>('');
   const [obligations, setObligations] = useState<ObligationItem[]>([]);
   const [playbook, setPlaybook] = useState<PlaybookConfig | null>(null);
-  const [providerSummary, setProviderSummary] = useState<ProviderSummary | null>(null);
-  const [providerDialogOpen, setProviderDialogOpen] = useState(false);
   const [runningPipeline, setRunningPipeline] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -48,18 +43,16 @@ export function App() {
   useEffect(() => {
     (async () => {
       try {
-        const [samp, cList, pb, prov, obs] = await Promise.all([
+        const [samp, cList, pb, obs] = await Promise.all([
           api.getSamples(),
           api.getContracts(),
           api.getPlaybook(),
-          api.getProviders(),
           api.getObligations(),
         ]);
         setSamples(samp);
         setContracts(cList);
         if (cList.length > 0) setActiveContractId(cList[0].id);
         setPlaybook(pb);
-        setProviderSummary(prov);
         setObligations(obs);
       } catch (err) {
         notify(err instanceof Error ? err.message : 'Failed to load workspace state');
@@ -163,20 +156,14 @@ export function App() {
     <div className="app-frame app-warp-in">
       <div className="film-grain-fixed" aria-hidden="true" />
 
-      <Navbar
-        activeView={view}
-        onNavigate={handleNavigate}
-        onOpenProviders={() => setProviderDialogOpen(true)}
-      />
+      <Navbar activeView={view} onNavigate={handleNavigate} />
 
       {view === 'landing' && (
         <LandingPage
           samples={samples}
-          providerSummary={providerSummary}
           runningPipeline={runningPipeline}
           onLaunchSample={handleLaunchSample}
           onNavigate={handleNavigate}
-          onOpenProviders={() => setProviderDialogOpen(true)}
           onReplayPortal={() => setEnteredPortal(false)}
         />
       )}
@@ -195,18 +182,14 @@ export function App() {
             setPlaybook(next);
             notify('Rules updated and contract re-scored.');
           }}
-          onOpenProviders={() => setProviderDialogOpen(true)}
+          onNavigate={handleNavigate}
         />
       )}
 
       {view === 'repository' && (
         <RepositoryView
           contracts={contracts}
-          onOpenContract={(id) => {
-            setActiveContractId(id);
-            setView('workbench');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
+          onContractUpdated={handleContractUpdated}
           onDeleteContract={handleDeleteContract}
           onGoToWorkbench={() => setView('workbench')}
         />
@@ -215,33 +198,10 @@ export function App() {
       {view === 'obligations' && (
         <ObligationsView
           obligations={obligations}
+          contracts={contracts}
           onToggleStatus={handleToggleObligation}
-          onOpenContract={(contractId) => {
-            setActiveContractId(contractId);
-            setView('workbench');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
         />
       )}
-
-      {view === 'architecture' && (
-        <ArchitectureView
-          providerSummary={providerSummary}
-          playbook={playbook}
-          activeContract={activeContract}
-          onOpenProviders={() => setProviderDialogOpen(true)}
-        />
-      )}
-
-      <ProviderDialog
-        open={providerDialogOpen}
-        onClose={() => setProviderDialogOpen(false)}
-        summary={providerSummary}
-        onUpdated={(next) => {
-          setProviderSummary(next);
-          notify('API keys & fallback chain updated.');
-        }}
-      />
 
       {toast && (
         <div role="status" aria-live="polite" className="ciq-toast">

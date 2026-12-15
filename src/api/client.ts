@@ -79,10 +79,10 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  executeContract: (contractId: string, partyIndex?: number) =>
+  executeContract: (contractId: string, payload?: { partyIndex?: number; reviewerName?: string }) =>
     request<ContractRecord>(`/api/contracts/${contractId}/execute`, {
       method: 'POST',
-      body: JSON.stringify({ partyIndex }),
+      body: JSON.stringify(payload || {}),
     }),
 
   getObligations: () => request<ObligationItem[]>('/api/obligations'),

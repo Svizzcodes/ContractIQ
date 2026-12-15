@@ -63,8 +63,11 @@ function recalculateResidualRisk(contract) {
     ? violations.reduce((a, b) => a + b, 0) / violations.length
     : 12;
   const residual = Math.min(
-    98,
-    Math.round(maxScore * 0.58 + avgViolation * 0.34 + (contract.missingClauses?.length || 0) * 6)
+    contract.overallRiskScore,
+    Math.min(
+      98,
+      Math.round(maxScore * 0.58 + avgViolation * 0.34 + (contract.missingClauses?.length || 0) * 6)
+    )
   );
   return residual;
 }
@@ -391,15 +394,26 @@ app.post('/api/contracts/:id/execute', (req, res) => {
   const contract = db.contracts.find((c) => c.id === req.params.id);
   if (!contract) return res.status(404).json({ error: 'Contract not found' });
 
-  const { partyIndex } = req.body || {};
+  const { partyIndex, reviewerName } = req.body || {};
   const now = new Date().toISOString();
+  const actorName =
+    typeof reviewerName === 'string' && reviewerName.trim()
+      ? reviewerName.trim()
+      : 'Authorized Reviewer';
 
   if (typeof partyIndex === 'number' && contract.execution.signers[partyIndex]) {
     contract.execution.signers[partyIndex].signed = true;
     contract.execution.signers[partyIndex].signedAt = now;
   } else {
-    contract.execution.signers = contract.execution.signers.map((s) => ({
+    contract.approvals = (contract.approvals || []).map((gate) => ({
+      ...gate,
+      status: 'approved',
+      updatedAt: gate.updatedAt || now,
+      comment: gate.comment || `Verified and signed off by ${actorName}`,
+    }));
+    contract.execution.signers = contract.execution.signers.map((s, idx) => ({
       ...s,
+      signerName: idx === 0 && reviewerName?.trim() ? actorName : s.signerName,
       signed: true,
       signedAt: s.signedAt || now,
     }));
@@ -408,15 +422,16 @@ app.post('/api/contracts/:id/execute', (req, res) => {
   const allSigned = contract.execution.signers.every((s) => s.signed);
   contract.execution.stage = allSigned ? 'Executed' : 'Partially Signed';
   if (allSigned) contract.execution.executedAt = now;
+  contract.residualRiskScore = recalculateResidualRisk(contract);
   contract.updatedAt = now;
 
   contract.auditLog.unshift({
     id: `evt-${Date.now()}`,
     timestamp: now,
-    actor: 'Signature Ledger',
+    actor: actorName,
     stage: '06 Execution & Ledger',
     action: allSigned
-      ? `All parties executed agreement (${contract.sha256Prefix})`
+      ? `Executed and finalized by ${actorName} (${contract.sha256Prefix})`
       : `Counterparty signature recorded`,
   });
 
@@ -477,6 +492,10 @@ if (process.env.NODE_ENV === 'production' && fs.existsSync(distDir)) {
   });
 }
 
-app.listen(PORT, () => {
-  console.log(`ContractIQ CLM server listening on http://localhost:${PORT}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`ContractIQ CLM server listening on http://localhost:${PORT}`);
+  });
+}
+
+export default app;

@@ -3,23 +3,20 @@ import {
   ArrowDown,
   ArrowUpRight,
   Check,
-  Sliders,
+  FileText,
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 import { DotMatrixSphere } from './DotMatrixSphere';
 import { StudioAuraCanvas } from './StudioAuraCanvas';
 import type {
-  ProviderSummary,
   RouteView,
   SampleContract,
 } from '../types/clm';
 
 interface LandingPageProps {
   samples: SampleContract[];
-  providerSummary: ProviderSummary | null;
   onLaunchSample: (sample: SampleContract) => void;
   onNavigate: (view: RouteView) => void;
-  onOpenProviders: () => void;
   onReplayPortal?: () => void;
   runningPipeline: boolean;
 }
@@ -194,10 +191,8 @@ const StageSchematic: React.FC<{ id: string }> = ({ id }) => {
 
 export const LandingPage: React.FC<LandingPageProps> = ({
   samples,
-  providerSummary,
   onLaunchSample,
   onNavigate,
-  onOpenProviders,
   onReplayPortal,
   runningPipeline,
 }) => {
@@ -466,7 +461,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
             <div className="bus-action-cluster">
               <span className="bus-runtime-label">
-                Fallback Bus: Gemini → OpenAI → Grok → Rule Engine
+                Engine: Playbook Rules + Multi-LLM Fallback
               </span>
               <button
                 type="button"
@@ -554,10 +549,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <article className="editorial-pillar">
               <span className="pillar-num">03</span>
               <div>
-                <h3>Built-in multi-model fallback</h3>
+                <h3>Built-in resilient analysis</h3>
                 <p>
-                  Routes across Gemini, OpenAI, and Grok—and automatically falls back to our built-in
-                  rule engine so a failed API key never halts review.
+                  Combines multi-model AI synthesis with a deterministic legal rule engine so every
+                  review completes reliably without configuration.
                 </p>
               </div>
             </article>
@@ -627,12 +622,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               className="btn-glass-pill"
-              onClick={onOpenProviders}
+              onClick={() => onNavigate('repository')}
             >
-              <Sliders size={15} />
-              <span>
-                Fallback Chain ({providerSummary?.order.length || 3} Models + Local Engine)
-              </span>
+              <FileText size={15} />
+              <span>View Contracts Vault</span>
             </button>
           </div>
         </div>
@@ -650,9 +643,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </button>
             <button type="button" onClick={() => onNavigate('obligations')}>
               Deadlines
-            </button>
-            <button type="button" onClick={() => onNavigate('architecture')}>
-              System &amp; Keys
             </button>
             {onReplayPortal && (
               <button type="button" onClick={onReplayPortal}>

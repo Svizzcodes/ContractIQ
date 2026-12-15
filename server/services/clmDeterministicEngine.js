@@ -93,7 +93,9 @@ function extractMoneyValue(text) {
 }
 
 function extractParties(text) {
-  const betweenMatch = text.match(/between\s+([A-Z][A-Za-z0-9.,&\s-]{2,55}?)\s*(?:\([^)]+\))?\s+and\s+([A-Z][A-Za-z0-9.,&\s-]{2,55}?)\s*(?:\(|,|\.|effective)/i);
+  const betweenMatch = text.match(
+    /between\s+([A-Z][A-Za-z0-9.&'\-\s]{2,55}?)(?:,\s+a\s+[^,]+)?\s*(?:\([^)]+\))?,?\s+and\s+([A-Z][A-Za-z0-9.&'\-\s]{2,55}?)(?:,\s+a\s+[^,.]+)?\s*(?:\(|,|\.|effective)/i
+  );
   if (betweenMatch) {
     return {
       customer: betweenMatch[1].trim().replace(/,$/, ''),

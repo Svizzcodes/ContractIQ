@@ -51,13 +51,13 @@ export const WormholePortal: React.FC<WormholePortalProps> = ({ onEnter }) => {
     };
     window.addEventListener('resize', onResize, { passive: true });
 
-    const stars = Array.from({ length: 140 }, () => ({
+    const stars = Array.from({ length: 165 }, () => ({
       x: Math.random(),
-      y: Math.random() * 0.86,
-      r: Math.random() * 1.7 + 0.65,
-      a: Math.random() * 0.52 + 0.36,
+      y: Math.random() * 0.82,
+      r: Math.random() * 1.65 + 0.75,
+      a: Math.random() * 0.48 + 0.45,
       twinkle: Math.random() * Math.PI * 2,
-      bright: Math.random() > 0.78,
+      bright: Math.random() > 0.74,
     }));
 
     const vortexArms = 4;
@@ -82,7 +82,7 @@ export const WormholePortal: React.FC<WormholePortalProps> = ({ onEnter }) => {
       ctx.fillRect(0, 0, width, height);
 
       // Subtle architectural space grid
-      ctx.strokeStyle = 'rgba(178, 140, 255, 0.04)';
+      ctx.strokeStyle = 'rgba(178, 140, 255, 0.05)';
       ctx.lineWidth = 1;
       const cell = 44;
       for (let x = (width / 2) % cell; x < width; x += cell) {
@@ -99,46 +99,46 @@ export const WormholePortal: React.FC<WormholePortalProps> = ({ onEnter }) => {
       }
 
       const cx = width * 0.5;
-      const cy = height * 0.95;
-      const rxBase = Math.min(width * 0.52, 650) * warpFactor;
-      const ryBase = Math.min(height * 0.42, 380) * warpFactor;
+      const cy = height * 0.98;
+      const rxBase = Math.min(width * 0.48, 560) * warpFactor;
+      const ryBase = Math.min(height * 0.36, 315) * warpFactor;
 
-      // 1. Velvety Lovable-style multi-stop blurred color bloom (blue-violet -> hot pink -> orange)
+      // 1. Velvety Lovable-style multi-stop blurred color bloom (contained so upper sky stays deep black)
       ctx.save();
-      ctx.filter = 'blur(56px)';
+      ctx.filter = 'blur(46px)';
 
       const leftBloom = ctx.createRadialGradient(
-        cx - rxBase * 0.36,
-        cy - ryBase * 0.42,
+        cx - rxBase * 0.32,
+        cy - ryBase * 0.32,
         10,
-        cx - rxBase * 0.24,
-        cy - ryBase * 0.25,
-        rxBase * 0.85
+        cx - rxBase * 0.2,
+        cy - ryBase * 0.14,
+        rxBase * 0.68
       );
-      leftBloom.addColorStop(0, 'rgba(79, 70, 229, 0.78)'); // royal indigo-blue
-      leftBloom.addColorStop(0.42, 'rgba(124, 58, 237, 0.65)'); // vibrant purple
-      leftBloom.addColorStop(0.75, 'rgba(219, 39, 119, 0.28)'); // pink bridge
+      leftBloom.addColorStop(0, 'rgba(79, 70, 229, 0.76)');
+      leftBloom.addColorStop(0.42, 'rgba(124, 58, 237, 0.58)');
+      leftBloom.addColorStop(0.75, 'rgba(219, 39, 119, 0.2)');
       leftBloom.addColorStop(1, 'rgba(3, 1, 6, 0)');
       ctx.fillStyle = leftBloom;
       ctx.beginPath();
-      ctx.arc(cx - rxBase * 0.22, cy - ryBase * 0.16, rxBase * 0.85, 0, Math.PI * 2);
+      ctx.arc(cx - rxBase * 0.2, cy - ryBase * 0.14, rxBase * 0.68, 0, Math.PI * 2);
       ctx.fill();
 
       const rightBloom = ctx.createRadialGradient(
-        cx + rxBase * 0.34,
-        cy - ryBase * 0.38,
+        cx + rxBase * 0.3,
+        cy - ryBase * 0.3,
         10,
-        cx + rxBase * 0.2,
-        cy - ryBase * 0.2,
-        rxBase * 0.82
+        cx + rxBase * 0.18,
+        cy - ryBase * 0.12,
+        rxBase * 0.66
       );
-      rightBloom.addColorStop(0, 'rgba(249, 115, 22, 0.86)'); // Lovable warm orange
-      rightBloom.addColorStop(0.4, 'rgba(236, 72, 153, 0.68)'); // Lovable hot magenta-pink
-      rightBloom.addColorStop(0.76, 'rgba(124, 58, 237, 0.26)');
+      rightBloom.addColorStop(0, 'rgba(249, 115, 22, 0.84)');
+      rightBloom.addColorStop(0.42, 'rgba(236, 72, 153, 0.62)');
+      rightBloom.addColorStop(0.74, 'rgba(124, 58, 237, 0.18)');
       rightBloom.addColorStop(1, 'rgba(3, 1, 6, 0)');
       ctx.fillStyle = rightBloom;
       ctx.beginPath();
-      ctx.arc(cx + rxBase * 0.2, cy - ryBase * 0.16, rxBase * 0.82, 0, Math.PI * 2);
+      ctx.arc(cx + rxBase * 0.18, cy - ryBase * 0.12, rxBase * 0.66, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
@@ -174,29 +174,29 @@ export const WormholePortal: React.FC<WormholePortalProps> = ({ onEnter }) => {
         }
 
         ctx.strokeStyle = armGrad;
-        ctx.lineWidth = 40;
+        ctx.lineWidth = 34;
         ctx.lineCap = 'round';
         ctx.stroke();
       }
       ctx.restore();
 
-      // 2.5 Deep space stars rendered above blooms so night sky & edge stars remain crisp
+      // 2.5 Deep space stars rendered crisp over black sky & edges
       ctx.save();
       for (const s of stars) {
         const sx = s.x * width;
         const sy = s.y * height;
-        const twinkle = 0.68 + 0.32 * Math.sin(t * 1.35 + s.twinkle);
-        const alpha = Math.min(0.95, s.a * twinkle);
+        const twinkle = 0.72 + 0.28 * Math.sin(t * 1.35 + s.twinkle);
+        const alpha = Math.min(0.98, s.a * twinkle);
         ctx.fillStyle = s.bright
-          ? `rgba(248, 245, 255, ${alpha.toFixed(2)})`
-          : `rgba(224, 214, 255, ${alpha.toFixed(2)})`;
+          ? `rgba(255, 255, 255, ${alpha.toFixed(2)})`
+          : `rgba(233, 227, 255, ${alpha.toFixed(2)})`;
         ctx.beginPath();
-        ctx.arc(sx, sy, s.r * 0.65, 0, Math.PI * 2);
+        ctx.arc(sx, sy, s.r * 0.72, 0, Math.PI * 2);
         ctx.fill();
         if (s.bright) {
-          ctx.fillStyle = `rgba(216, 198, 255, ${(alpha * 0.25).toFixed(2)})`;
+          ctx.fillStyle = `rgba(224, 210, 255, ${(alpha * 0.32).toFixed(2)})`;
           ctx.beginPath();
-          ctx.arc(sx, sy, s.r * 1.85, 0, Math.PI * 2);
+          ctx.arc(sx, sy, s.r * 2.1, 0, Math.PI * 2);
           ctx.fill();
         }
       }

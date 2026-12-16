@@ -125,37 +125,37 @@ const SPLIT_CASES = [
 const PIPELINE_PHASES = [
   {
     num: '01',
-    title: 'Intake & Document Fingerprint',
+    title: 'Intake & Clause Extraction',
     whatWeDid:
-      'Reads PDF, Word (.docx), or pasted text, detects document type (MSA/NDA/DPA/SOW), pulls parties & dollar value, and stamps a tamper-evident SHA-256 hash.',
+      'Reads PDF, Word (.docx), or pasted text, stamps a SHA-256 fingerprint, splits numbered sections, and extracts deal parties, value, and dates.',
     badge: 'Phase 01 · Ingestion',
   },
   {
     num: '02',
-    title: 'Structured Clause Extraction',
-    whatWeDid:
-      'Splits long legal text into clean numbered sections and classifies each clause by topic—Liability, Indemnity, Renewal, Privacy, Payment, or IP.',
-    badge: 'Phase 02 · Segmentation',
-  },
-  {
-    num: '03',
     title: 'Playbook & Knowledge Audit',
     whatWeDid:
       'Scores every clause (0–100) against your Company Rules & growing Legal Knowledge Base, surfacing hidden traps and missing mandatory protections.',
-    badge: 'Phase 03 · Policy Check',
+    badge: 'Phase 02 · Policy Check',
+  },
+  {
+    num: '03',
+    title: 'Safer Rewrite & Live Risk Drop',
+    whatWeDid:
+      'Drafts balanced replacement clauses with focused highlights so you can accept or edit fixes and watch your contract risk score drop in real time.',
+    badge: 'Phase 03 · Redline Diff',
   },
   {
     num: '04',
-    title: 'Safer Rewrite & Live Risk Drop',
+    title: 'Route Approvals to Departments',
     whatWeDid:
-      'Drafts balanced replacement clauses with exact word-level diffs so you can accept or edit fixes and watch your contract risk score drop in real time.',
-    badge: 'Phase 04 · Redline Diff',
+      'Routes contracts automatically to Legal, InfoSec, Finance, or Executive reviewers—with live Re-Route controls and interactive department sign-off.',
+    badge: 'Phase 04 · Dept Routing',
   },
   {
     num: '05',
     title: 'Sign-Off, Executive PDF & Deadlines',
     whatWeDid:
-      'Routes approvals to the right departments, exports a styled Executive Brief PDF, archives the agreement in Contracts, and locks renewal dates in Deadlines.',
+      'Records final sign-off, exports a styled Executive Brief PDF, archives the agreement in Contracts, and locks renewal dates in Deadlines.',
     badge: 'Phase 05 · End Goal',
   },
 ] as const;

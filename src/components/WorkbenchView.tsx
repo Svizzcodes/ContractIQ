@@ -8,9 +8,11 @@ import {
   Download,
   FileText,
   FileUp,
+  GitBranch,
   Network,
   Play,
   Plus,
+  RotateCcw,
   Sliders,
   Trash2,
   X,
@@ -20,6 +22,7 @@ import { KnowledgeGraphModal } from './KnowledgeGraphModal';
 import { exportContractPdf } from '../utils/exportContractPdf';
 import { buildClauseSpotlightSegments } from '../utils/highlightClauseChanges';
 import type {
+  ApprovalStatus,
   ContractClause,
   ContractRecord,
   CustomPlaybookRule,
@@ -45,6 +48,15 @@ interface WorkbenchViewProps {
 
 type WizardStep = 1 | 2 | 3;
 
+const DEPARTMENT_OPTIONS = [
+  { role: 'Legal Counsel', assignee: 'Commercial Legal Team' },
+  { role: 'InfoSec & Data Privacy', assignee: 'Security & Privacy Team' },
+  { role: 'Finance & CFO Office', assignee: 'Finance Deal Desk' },
+  { role: 'Procurement & Vendor Ops', assignee: 'Procurement Operations' },
+  { role: 'Engineering & Architecture', assignee: 'Platform Architecture Lead' },
+  { role: 'Executive / General Counsel', assignee: 'General Counsel Office' },
+];
+
 const STEP_META: Array<{ num: WizardStep; title: string; subtitle: string }> = [
   {
     num: 1,
@@ -58,8 +70,8 @@ const STEP_META: Array<{ num: WizardStep; title: string; subtitle: string }> = [
   },
   {
     num: 3,
-    title: 'Finalize & Download PDF',
-    subtitle: 'Approve and lock the clean agreement, then export your branded dossier PDF.',
+    title: 'Route Approvals & Sign-Off',
+    subtitle: 'Route to the right departments for sign-off, lock the agreement, and export your Executive Brief PDF.',
   },
 ];
 
@@ -108,6 +120,9 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
   const [editingClauseId, setEditingClauseId] = useState<string | null>(null);
   const [draftProposedText, setDraftProposedText] = useState('');
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [reroutingGateId, setReroutingGateId] = useState<string | null>(null);
+  const [rerouteTargetDept, setRerouteTargetDept] = useState<string>(DEPARTMENT_OPTIONS[0].role);
+  const [newDeptTarget, setNewDeptTarget] = useState<string>(DEPARTMENT_OPTIONS[3].role);
 
   const [pbDraft, setPbDraft] = useState<PlaybookConfig | null>(playbook);
   const pbDialogRef = useRef<HTMLDialogElement>(null);
@@ -248,6 +263,61 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
         });
       }
       onContractUpdated(latest);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleApprovalDecision = async (gateId: string, status: ApprovalStatus) => {
+    if (!activeContract) return;
+    setBusyAction(gateId);
+    try {
+      const updated = await api.updateApproval(activeContract.id, gateId, {
+        status,
+        comment:
+          status === 'approved'
+            ? 'Department approved and cleared.'
+            : status === 'revision_requested'
+              ? 'Returned to Redlining for clause revision.'
+              : 'Re-opened for department review.',
+      });
+      onContractUpdated(updated);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleApproveAllDepartments = async () => {
+    if (!activeContract) return;
+    const pending = activeContract.approvals.filter((a) => a.status !== 'approved');
+    if (!pending.length) return;
+    setBusyAction('approve-all-depts');
+    try {
+      let latest = activeContract;
+      for (const gate of pending) {
+        latest = await api.updateApproval(activeContract.id, gate.id, {
+          status: 'approved',
+          comment: `Approved for ${gate.role}`,
+        });
+      }
+      onContractUpdated(latest);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleRouteDepartment = async (department: string, gateId?: string) => {
+    if (!activeContract) return;
+    const preset = DEPARTMENT_OPTIONS.find((d) => d.role === department);
+    setBusyAction(gateId || 'route-new-dept');
+    try {
+      const updated = await api.routeApproval(activeContract.id, {
+        ...(gateId ? { gateId } : {}),
+        department,
+        assignee: preset?.assignee,
+      });
+      onContractUpdated(updated);
+      setReroutingGateId(null);
     } finally {
       setBusyAction(null);
     }
@@ -566,8 +636,14 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
             <div className="wb-panel-stack">
               {riskyClauses.map((clause) => {
                 const isEditing = editingClauseId === clause.id;
+                const cardStateClass =
+                  clause.redlineStatus === 'accepted'
+                    ? 'is-accepted'
+                    : clause.redlineStatus === 'rejected'
+                      ? 'is-rejected'
+                      : '';
                 return (
-                  <article key={clause.id} className="wizard-card">
+                  <article key={clause.id} className={`wizard-card ${cardStateClass}`}>
                     <div className="wb-redline-head">
                       <h3>
                         {clause.sectionNumber}. {clause.heading}
@@ -702,24 +778,29 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
           </section>
         )}
 
-        {/* STEP 3: FINALIZE, SIGN & DOWNLOAD BRANDED PURPLE PDF */}
+        {/* STEP 3: ROUTE APPROVALS, FINALIZE, SIGN & DOWNLOAD BRANDED PDF */}
         {step === 3 && activeContract && (
           <section className="wizard-panel">
             <div className={`goal-outcome-card ${isExecuted ? 'is-complete' : ''}`}>
               <div className="goal-summary-block">
                 <span className="chapter-tag">
-                  {isExecuted ? 'FINAL CONTRACT LOCKED & ARCHIVED' : 'FINAL STEP — YOUR SIGN-OFF'}
+                  {isExecuted ? 'FINAL CONTRACT LOCKED & ARCHIVED' : 'FINAL STEP — DEPARTMENT SIGN-OFF'}
                 </span>
                 <h2>
                   {isExecuted
-                    ? 'Internally Signed Off, Locked & Ready'
-                    : 'Record internal sign-off and export the Action Brief PDF'}
+                    ? 'Department-Approved, Signed & Archived'
+                    : 'Approve routed departments and export the Action Brief PDF'}
                 </h2>
                 <p>
                   Risk reduced from <strong>{activeContract.overallRiskScore}</strong> to{' '}
                   <strong>{residualScore}/100</strong> · <strong>{acceptedCount}</strong> fixes
-                  applied · <strong>{activeContract.obligations.length}</strong> deadlines
-                  scheduled.
+                  applied ·{' '}
+                  <strong>
+                    {activeContract.approvals.filter((a) => a.status === 'approved').length}/
+                    {activeContract.approvals.length}
+                  </strong>{' '}
+                  departments cleared · <strong>{activeContract.obligations.length}</strong>{' '}
+                  deadlines scheduled.
                 </p>
 
                 {!isExecuted && (
@@ -748,38 +829,196 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
                     {busyAction === 'finalize'
                       ? 'Saving...'
                       : isExecuted
-                        ? 'Download Branded Purple PDF'
+                        ? 'Download Branded PDF'
                         : 'Record Sign-Off & Download PDF'}
                   </span>
                 </button>
               </div>
             </div>
 
-            {/* AUTOMATIC GOVERNANCE CHECKS PASSED */}
+            {/* DEPARTMENT APPROVAL ROUTING & 3D FLIP CARDS */}
             <div className="wizard-card">
-              <h3>Automatic Policy &amp; Compliance Checks</h3>
-              <p className="wb-muted-text" style={{ marginBottom: '1rem' }}>
-                ContractIQ verified these internal review requirements based on the clauses you
-                accepted. Finalizing records your sign-off across every required check.
-              </p>
-              <div className="governance-checks-grid">
-                {activeContract.approvals.map((gate) => (
-                  <div
-                    key={gate.id}
-                    className={`gov-check-item ${isExecuted || gate.status === 'approved' ? 'is-ok' : ''}`}
+              <div className="dept-route-header">
+                <div>
+                  <h3>Department Approval Routing</h3>
+                  <p className="wb-muted-text">
+                    Routed automatically by clause triggers and deal value. Approve each department
+                    or re-route any gate to the right team.
+                  </p>
+                </div>
+
+                <div className="wb-btn-row">
+                  <select
+                    className="wb-contract-select"
+                    aria-label="Route additional department"
+                    value={newDeptTarget}
+                    onChange={(e) => setNewDeptTarget(e.target.value)}
                   >
-                    <CheckCircle2
-                      size={18}
-                      className={
-                        isExecuted || gate.status === 'approved' ? 'tone-ok' : 'tone-muted'
-                      }
-                    />
-                    <div>
-                      <strong>{gate.role}</strong>
-                      <span>{gate.triggerReason}</span>
+                    {DEPARTMENT_OPTIONS.map((d) => (
+                      <option key={d.role} value={d.role}>
+                        {d.role}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn-wb-subtle"
+                    disabled={busyAction === 'route-new-dept'}
+                    onClick={() => handleRouteDepartment(newDeptTarget)}
+                  >
+                    <GitBranch size={14} />
+                    <span>+ Route Dept</span>
+                  </button>
+                  {activeContract.approvals.some((a) => a.status !== 'approved') && (
+                    <button
+                      type="button"
+                      className="btn-accept"
+                      disabled={busyAction === 'approve-all-depts'}
+                      onClick={handleApproveAllDepartments}
+                    >
+                      <Check size={14} />
+                      <span>
+                        {busyAction === 'approve-all-depts' ? 'Approving...' : 'Approve All Depts'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="approval-routing-grid">
+                {activeContract.approvals.map((gate) => {
+                  const isApproved = gate.status === 'approved';
+                  const isRevision = gate.status === 'revision_requested';
+                  const isRerouting = reroutingGateId === gate.id;
+
+                  return (
+                    <div
+                      key={gate.id}
+                      className={`approval-flip-scene ${isApproved ? 'is-flipped' : ''}`}
+                    >
+                      <div className="approval-flip-inner">
+                        {/* FRONT FACE: PENDING OR RE-ROUTE */}
+                        <div className="approval-face approval-front">
+                          <div>
+                            <div className="approval-card-top">
+                              <span className="dept-assignee-pill">{gate.assignee}</span>
+                              <span
+                                className={`dept-state-pill ${
+                                  isRevision ? 'is-revision' : 'is-pending'
+                                }`}
+                              >
+                                {isRevision ? 'Sent Back' : 'Awaiting Approval'}
+                              </span>
+                            </div>
+                            <h4 className="approval-card-title">{gate.role}</h4>
+                            <p className="approval-card-reason">{gate.triggerReason}</p>
+                          </div>
+
+                          {isRerouting ? (
+                            <div className="dept-reroute-bar">
+                              <select
+                                className="wb-contract-select"
+                                aria-label={`Re-route ${gate.role}`}
+                                value={rerouteTargetDept}
+                                onChange={(e) => setRerouteTargetDept(e.target.value)}
+                              >
+                                {DEPARTMENT_OPTIONS.map((d) => (
+                                  <option key={d.role} value={d.role}>
+                                    {d.role}
+                                  </option>
+                                ))}
+                              </select>
+                              <div className="wb-btn-row">
+                                <button
+                                  type="button"
+                                  className="btn-wb-solid"
+                                  disabled={busyAction === gate.id}
+                                  onClick={() => handleRouteDepartment(rerouteTargetDept, gate.id)}
+                                >
+                                  Confirm Route
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-wb-subtle"
+                                  onClick={() => setReroutingGateId(null)}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="wb-btn-row">
+                              <button
+                                type="button"
+                                className="btn-accept"
+                                disabled={busyAction === gate.id}
+                                onClick={() => handleApprovalDecision(gate.id, 'approved')}
+                              >
+                                <Check size={14} />
+                                <span>Approve</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-wb-subtle"
+                                onClick={() => {
+                                  setReroutingGateId(gate.id);
+                                  setRerouteTargetDept(
+                                    DEPARTMENT_OPTIONS.find((d) => d.role === gate.role)?.role ||
+                                      DEPARTMENT_OPTIONS[0].role
+                                  );
+                                }}
+                              >
+                                <GitBranch size={13} />
+                                <span>Re-Route</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-reject"
+                                disabled={busyAction === gate.id || isRevision}
+                                onClick={() =>
+                                  handleApprovalDecision(gate.id, 'revision_requested')
+                                }
+                              >
+                                Send Back
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* BACK FACE: APPROVED WITH CRISP NON-GLOWY PURPLE-ORANGE OUTLINE */}
+                        <div className="approval-face approval-back">
+                          <div>
+                            <div className="approval-card-top">
+                              <span className="approved-seal-tag">
+                                APPROVED · DEPARTMENT CLEARED
+                              </span>
+                              <CheckCircle2 size={16} className="tone-ok" />
+                            </div>
+                            <h4 className="approval-card-title">{gate.role}</h4>
+                            <p className="approval-card-reason">
+                              {gate.assignee}
+                              {gate.updatedAt
+                                ? ` · ${new Date(gate.updatedAt).toLocaleDateString()}`
+                                : ''}
+                            </p>
+                          </div>
+
+                          <div className="wb-btn-row">
+                            <button
+                              type="button"
+                              className="btn-wb-subtle"
+                              disabled={busyAction === gate.id}
+                              onClick={() => handleApprovalDecision(gate.id, 'pending')}
+                            >
+                              <RotateCcw size={13} />
+                              <span>Re-open / Re-route</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 

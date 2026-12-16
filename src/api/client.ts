@@ -94,6 +94,15 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  routeApproval: (
+    contractId: string,
+    payload: { gateId?: string; department: string; assignee?: string; reason?: string }
+  ) =>
+    request<ContractRecord>(`/api/contracts/${contractId}/approvals/route`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   executeContract: (contractId: string, payload?: { partyIndex?: number; reviewerName?: string }) =>
     request<ContractRecord>(`/api/contracts/${contractId}/execute`, {
       method: 'POST',

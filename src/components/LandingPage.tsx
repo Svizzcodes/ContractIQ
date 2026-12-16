@@ -153,9 +153,9 @@ const PIPELINE_PHASES = [
   },
   {
     num: '05',
-    title: 'Sign-Off, Purple PDF & Deadlines',
+    title: 'Sign-Off, Executive PDF & Deadlines',
     whatWeDid:
-      'Records your final approval, exports a styled multi-page Purple Branded PDF Dossier, archives the agreement in Contracts, and locks renewal dates in Deadlines.',
+      'Routes approvals to the right departments, exports a styled Executive Brief PDF, archives the agreement in Contracts, and locks renewal dates in Deadlines.',
     badge: 'Phase 05 · End Goal',
   },
 ] as const;

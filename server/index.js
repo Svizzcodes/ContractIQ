@@ -538,6 +538,86 @@ app.patch('/api/contracts/:id/approvals/:roleId', (req, res) => {
   res.json(contract);
 });
 
+app.post('/api/contracts/:id/approvals/route', (req, res) => {
+  const db = readDb();
+  const contract = db.contracts.find((c) => c.id === req.params.id);
+  if (!contract) return res.status(404).json({ error: 'Contract not found' });
+
+  const { gateId, department, assignee, reason } = req.body || {};
+  if (!department || typeof department !== 'string' || !department.trim()) {
+    return res.status(400).json({ error: 'Select a target department to route to.' });
+  }
+
+  const deptClean = department.trim();
+  const ownerClean =
+    typeof assignee === 'string' && assignee.trim()
+      ? assignee.trim()
+      : `${deptClean} Reviewer`;
+  const now = new Date().toISOString();
+
+  if (!Array.isArray(contract.approvals)) {
+    contract.approvals = [];
+  }
+
+  if (gateId) {
+    const existing = contract.approvals.find((a) => a.id === gateId);
+    if (!existing) {
+      return res.status(404).json({ error: 'Approval gate not found' });
+    }
+    const previousRole = existing.role;
+    existing.role = deptClean;
+    existing.assignee = ownerClean;
+    existing.status = 'pending';
+    existing.updatedAt = now;
+    existing.triggerReason =
+      typeof reason === 'string' && reason.trim()
+        ? reason.trim()
+        : `Re-routed from ${previousRole} for ${deptClean} approval`;
+    existing.comment = `Re-routed to ${deptClean}`;
+
+    if (contract.execution.stage !== 'Executed') {
+      contract.execution.stage = 'Pending Approval';
+    }
+
+    contract.auditLog.unshift({
+      id: `evt-${Date.now()}`,
+      timestamp: now,
+      actor: 'Workflow Router',
+      stage: '05 Department Routing',
+      action: `Re-routed "${previousRole}" -> ${deptClean} (${ownerClean})`,
+    });
+  } else {
+    const newGate = {
+      id: `role-dept-${Date.now().toString().slice(-4)}`,
+      role: deptClean,
+      assignee: ownerClean,
+      required: true,
+      triggerReason:
+        typeof reason === 'string' && reason.trim()
+          ? reason.trim()
+          : `Manually routed to ${deptClean} for department approval`,
+      status: 'pending',
+      updatedAt: now,
+      comment: `Routed to ${deptClean}`,
+    };
+    contract.approvals.push(newGate);
+    if (contract.execution.stage === 'Ready for Signature') {
+      contract.execution.stage = 'Pending Approval';
+    }
+    contract.auditLog.unshift({
+      id: `evt-${Date.now()}`,
+      timestamp: now,
+      actor: 'Workflow Router',
+      stage: '05 Department Routing',
+      action: `Routed contract to ${deptClean} (${ownerClean})`,
+    });
+  }
+
+  contract.updatedAt = now;
+  writeDb(db);
+  res.json(contract);
+});
+
 app.post('/api/contracts/:id/execute', (req, res) => {
   const db = readDb();
   const contract = db.contracts.find((c) => c.id === req.params.id);

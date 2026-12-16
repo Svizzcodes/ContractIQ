@@ -359,7 +359,7 @@ export const RepositoryView: React.FC<RepositoryViewProps> = ({
                           type="button"
                           className="btn-table-open"
                           onClick={() => exportContractPdf(c)}
-                          title="Download Branded Purple PDF"
+                          title="Download Branded PDF"
                         >
                           <Download size={13} />
                           <span>PDF</span>

@@ -3499,16 +3499,52 @@ dialog.ciq-dialog::backdrop {
 /* KNOWLEDGE GRAPH DIALOG */
 
 .ciq-graph-dialog {
-  inline-size: min(940px, 94vw);
+  inline-size: min(1060px, 95vw);
+}
+
+.kg-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-block-end: 0.85rem;
+}
+
+.kg-tools-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.kg-search-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.42rem 0.72rem;
+  background: var(--bg-obsidian);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  color: var(--ink-secondary);
+}
+
+.kg-search-box input {
+  background: transparent;
+  border: 0;
+  color: #ffffff;
+  font-size: 0.82rem;
+  inline-size: 115px;
+  outline: none;
 }
 
 .kg-legend-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 1.15rem;
-  font-size: 0.8rem;
+  gap: 1.05rem;
+  font-size: 0.78rem;
   color: var(--ink-secondary);
-  margin-block-end: 0.85rem;
+  margin-block-end: 0.75rem;
 }
 
 .kg-legend-bar span {
@@ -3524,18 +3560,19 @@ dialog.ciq-dialog::backdrop {
   display: inline-block;
 }
 
-.kg-dot.dot-root { background: #5B2CD6; border: 1.5px solid #E9E3FF; }
-.kg-dot.dot-core { background: #160B2E; border: 1.5px solid #A78BFA; }
-.kg-dot.dot-custom { background: #2A124C; border: 1.5px solid #F97316; }
-.kg-dot.dot-clause { background: #2E1128; border: 1.5px solid #FB7185; }
-.kg-dot.dot-fixed { background: #112E22; border: 1.5px solid #4ADE80; }
+.kg-dot.dot-root { background: #5B2CD6; border: 1.5px solid #F3EFFD; }
+.kg-dot.dot-core { background: #1B1038; border: 1.5px solid #A78BFA; }
+.kg-dot.dot-custom { background: #2B1447; border: 1.5px solid #F97316; }
+.kg-dot.dot-kw { background: #121933; border: 1.5px solid #38BDF8; }
+.kg-dot.dot-clause { background: #2F1028; border: 1.5px solid #FB7185; }
+.kg-dot.dot-deadline { background: #1E1A10; border: 1.5px solid #FBBF24; }
 
 .kg-canvas-wrap {
-  background: #070310;
+  background: #06020d;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   overflow: hidden;
-  margin-block-end: 1rem;
+  margin-block-end: 0.9rem;
 }
 
 .kg-svg {
@@ -3545,10 +3582,23 @@ dialog.ciq-dialog::backdrop {
 }
 
 .kg-detail-bar {
-  padding: 0.95rem 1.1rem;
+  padding: 0.95rem 1.15rem;
   background: var(--bg-obsidian);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
+}
+
+.kg-detail-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.kg-edge-count {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--ink-secondary);
 }
 
 .kg-detail-bar strong {

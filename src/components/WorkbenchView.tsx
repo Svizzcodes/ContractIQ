@@ -18,6 +18,7 @@ import {
 import { api } from '../api/client';
 import { KnowledgeGraphModal } from './KnowledgeGraphModal';
 import { exportContractPdf } from '../utils/exportContractPdf';
+import { buildClauseSpotlightSegments } from '../utils/highlightClauseChanges';
 import type {
   ContractClause,
   ContractRecord,
@@ -613,11 +614,39 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
                       <div className="wb-compare-clean">
                         <div className="wb-compare-box">
                           <span className="split-col-label">Original Vendor Text</span>
-                          <p>{clause.originalText}</p>
+                          <p>
+                            {buildClauseSpotlightSegments(
+                              clause.originalText,
+                              'red',
+                              clause.diff
+                            ).map((seg, idx) =>
+                              seg.tone === 'red' ? (
+                                <mark key={idx} className="diff-spot-red">
+                                  {seg.text}
+                                </mark>
+                              ) : (
+                                <React.Fragment key={idx}>{seg.text}</React.Fragment>
+                              )
+                            )}
+                          </p>
                         </div>
                         <div className="wb-compare-box is-proposed">
                           <span className="split-col-label">Safer Replacement</span>
-                          <p>{clause.proposedText}</p>
+                          <p>
+                            {buildClauseSpotlightSegments(
+                              clause.proposedText,
+                              'green',
+                              clause.diff
+                            ).map((seg, idx) =>
+                              seg.tone === 'green' ? (
+                                <mark key={idx} className="diff-spot-green">
+                                  {seg.text}
+                                </mark>
+                              ) : (
+                                <React.Fragment key={idx}>{seg.text}</React.Fragment>
+                              )
+                            )}
+                          </p>
                         </div>
                       </div>
                     )}

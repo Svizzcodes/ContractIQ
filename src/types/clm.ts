@@ -132,6 +132,14 @@ export interface ContractRecord {
   activeModel: string;
   providerTrace: ProviderAttempt[];
   auditLog: AuditEvent[];
+  migratedFrom?: {
+    sourceTitle: string;
+    sourceSha256: string;
+    parentMsaId?: string | null;
+    parentMsaTitle?: string | null;
+    repairedFields?: string[];
+    migratedAt: string;
+  };
 }
 
 export interface SampleContract {
@@ -194,25 +202,65 @@ export interface ProviderSummary {
   };
 }
 
+export interface MigrationRepairs {
+  counterparty?: string;
+  effectiveDate?: string;
+  termMonths?: number;
+  estimatedValue?: number;
+  governingLaw?: string;
+  parentMsaId?: string;
+  parentMsaTitle?: string;
+}
+
+export interface MigrationInputItem {
+  title: string;
+  text: string;
+  docTypeOverride?: string;
+  repairs?: MigrationRepairs;
+}
+
 export interface MigrationAssessmentItem {
   title: string;
   sha256Prefix: string;
+  sha256Full?: string;
   readiness: 'ready' | 'fixable' | 'needs_review' | 'duplicate';
+  isLikelyContract?: boolean;
   isDuplicate: boolean;
+  duplicateSource?: 'vault' | 'batch' | null;
+  duplicateOf?: string | null;
   orphanedParent: boolean;
   missingFields: string[];
+  repairedFields?: string[];
   docType: string;
   counterparty: string;
   estimatedValue: number;
+  governingLaw?: string;
+  extractedDates?: {
+    effectiveDate: string;
+    expirationDate: string;
+    termMonths: number;
+    explicitDateFound: boolean;
+    explicitTermFound: boolean;
+  };
   riskScore: number;
   deadlinesCount?: number;
+  parentMsaId?: string | null;
+  parentMsaTitle?: string | null;
   summary: string;
   text: string;
   docTypeOverride?: string;
+  repairs?: MigrationRepairs;
+}
+
+export interface MigrationVaultMsaRef {
+  id: string;
+  title: string;
+  counterparty: string;
 }
 
 export interface MigrationAssessmentReport {
   assessedAt: string;
+  vaultMsas?: MigrationVaultMsaRef[];
   summary: {
     total: number;
     ready: number;
@@ -222,6 +270,12 @@ export interface MigrationAssessmentReport {
     orphanedParents: number;
   };
   items: MigrationAssessmentItem[];
+}
+
+export interface MigrationCommitResult {
+  committedContracts: ContractRecord[];
+  skippedDuplicates: Array<{ title: string; sha256Prefix: string; reason: string }>;
+  skippedInvalid: Array<{ title: string; reason: string }>;
 }
 
 export interface ProviderTestResult {

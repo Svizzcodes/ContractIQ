@@ -180,8 +180,8 @@ export function assessContractConfidence(text = '') {
   const markerHits = [
     /\b(agreement|contract|addendum|statement of work|sow|nda|dpa|msa)\b/.test(lower),
     /\b(party|parties|vendor|supplier|customer|client|provider|company|controller|processor)\b/.test(lower),
-    /\b(liability|indemnif|confidential|intellectual property|governing law)\b/.test(lower),
-    /\b(term|renewal|terminat|payment|invoice|fee|fees|obligation|breach)\b/.test(lower),
+    /\b(liability|indemnif|confidential|intellectual property|governing law|laws of|jurisdiction|warranty|arbitration)\b/.test(lower),
+    /\b(term|renewal|terminat|payment|invoice|fee|fees|obligation|breach|services)\b/.test(lower),
     /\b(section|clause|article|\d+\.\s+[A-Za-z])/.test(text),
   ].filter(Boolean).length;
 
@@ -225,7 +225,7 @@ function extractMoneyValue(text) {
 
 function extractParties(text) {
   const betweenMatch = text.match(
-    /between\s+([A-Z][A-Za-z0-9.&'\-\s]{2,55}?)(?:,\s+a\s+[^,]+)?\s*(?:\([^)]+\))?,?\s+and\s+([A-Z][A-Za-z0-9.&'\-\s]{2,55}?)(?:,\s+a\s+[^,.]+)?\s*(?:\(|,|\.|effective)/i
+    /between\s+([A-Z][A-Za-z0-9.&'\-\s]{2,60}?)(?:,\s+a\s+[^,]+)?\s*(?:\([^)]+\))?,?\s+and\s+([A-Z][A-Za-z0-9.&'\-\s]{2,60}?)(?:,\s+a\s+[^,.\r\n]+)?\s*(?=\(|,|\.|effective|\s+for\s+|\s+dated\b|\s+covering\b|\r?\n|$)/i
   );
   if (betweenMatch) {
     return {
@@ -273,7 +273,10 @@ function extractDates(text) {
 }
 
 function extractGoverningLaw(text) {
-  const m = text.match(/laws\s+of\s+(?:the\s+(?:State|Commonwealth)\s+of\s+)?([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/);
+  const m =
+    text.match(/laws\s+of\s+(?:the\s+(?:State|Commonwealth)\s+of\s+)?([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/) ||
+    text.match(/governed\s+by\s+(?:the\s+)?([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s+law\b/i) ||
+    text.match(/governing\s+law\s*:\s*(?:state\s+of\s+)?([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/i);
   return m ? m[1].trim() : 'Not Specified';
 }
 
@@ -896,55 +899,138 @@ export function runDeterministicCLMPipeline({ text, title, playbook = DEFAULT_PL
   };
 }
 
+export function applyMigrationRepairsToText(rawText = '', repairs = {}) {
+  const clean = (rawText || '').trim();
+  if (!repairs || typeof repairs !== 'object') {
+    return { text: clean, repairedFields: [] };
+  }
+
+  const lines = [];
+  const repairedFields = [];
+
+  if (typeof repairs.counterparty === 'string' && repairs.counterparty.trim()) {
+    const cpty = repairs.counterparty.trim();
+    lines.push(`Agreement entered into between ContractIQ Holdings Corp. and ${cpty}.`);
+    repairedFields.push('Counterparty Name');
+  }
+  if (typeof repairs.effectiveDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(repairs.effectiveDate.trim())) {
+    lines.push(`Effective Date: ${repairs.effectiveDate.trim()}.`);
+    repairedFields.push('Effective Date');
+  }
+  if (repairs.termMonths !== undefined && Number(repairs.termMonths) > 0) {
+    lines.push(`Initial subscription term of ${Math.round(Number(repairs.termMonths))} months.`);
+    repairedFields.push('Contract Term');
+  }
+  if (repairs.estimatedValue !== undefined && Number(repairs.estimatedValue) > 0) {
+    lines.push(`Contract fee value: $${Math.round(Number(repairs.estimatedValue)).toLocaleString()} USD.`);
+    repairedFields.push('Monetary Value');
+  }
+  if (typeof repairs.governingLaw === 'string' && repairs.governingLaw.trim()) {
+    lines.push(`Governing Law: This agreement shall be governed by the laws of the State of ${repairs.governingLaw.trim()}.`);
+    repairedFields.push('Governing Law');
+  }
+  if (typeof repairs.parentMsaTitle === 'string' && repairs.parentMsaTitle.trim()) {
+    lines.push(`Linked Parent Agreement: Forms part of parent Master Services Agreement (${repairs.parentMsaTitle.trim()}).`);
+    repairedFields.push('Parent MSA Link');
+  }
+
+  if (lines.length === 0) {
+    return { text: clean, repairedFields: [] };
+  }
+
+  return {
+    text: `${clean}\n\n[Migration Metadata Record]\n${lines.join('\n')}`,
+    repairedFields,
+  };
+}
+
 /**
  * Migration Readiness Assessment Engine:
  * Evaluates legacy batch files for duplicates (real SHA-256), orphaned SOWs/Addendums
- * lacking an active parent MSA, missing critical metadata fields, and overall readiness state.
+ * lacking an active parent MSA, missing critical metadata fields, inline repairs, and readiness state.
  */
 export function assessMigrationReadiness(items = [], existingContracts = [], playbook = DEFAULT_PLAYBOOK) {
-  const existingHashes = new Set(
-    existingContracts.map((c) => computeNormalizedSha256(c.rawText || c.title).slice(0, 16))
-  );
-  const existingCounterpartyMsas = new Set(
-    existingContracts
-      .filter((c) => c.docType === 'MSA')
-      .map((c) => (c.parties?.counterparty || '').toLowerCase())
-  );
-
-  // Also register MSAs present inside this batch
-  const batchMsaCounterparties = new Set();
-  for (const item of items) {
-    const clean = (item.text || '').trim();
-    if (assessContractConfidence(clean).isLikelyContract && detectDocType(clean) === 'MSA') {
-      batchMsaCounterparties.add(extractParties(clean).counterparty.toLowerCase());
+  const existingHashMap = new Map();
+  for (const c of existingContracts) {
+    const rawDigest = computeNormalizedSha256(c.rawText || c.title);
+    existingHashMap.set(rawDigest, c.title);
+    if (c.migratedFrom?.sourceSha256) {
+      existingHashMap.set(c.migratedFrom.sourceSha256, c.title);
     }
   }
 
-  const seenBatchHashes = new Set();
+  const existingMsaById = new Map();
+  const existingCounterpartyMsas = new Map();
+  for (const c of existingContracts) {
+    if (c.docType === 'MSA') {
+      existingMsaById.set(c.id, c);
+      const key = (c.parties?.counterparty || '').toLowerCase();
+      if (key) existingCounterpartyMsas.set(key, c);
+    }
+  }
+
+  // Also register MSAs present inside this incoming batch
+  const batchMsaCounterparties = new Map();
+  for (const item of items) {
+    const { text: effectiveText } = applyMigrationRepairsToText(item.text || '', item.repairs);
+    if (assessContractConfidence(effectiveText).isLikelyContract && (item.docTypeOverride || detectDocType(effectiveText)) === 'MSA') {
+      const cpty = extractParties(effectiveText).counterparty.toLowerCase();
+      batchMsaCounterparties.set(cpty, item.title || 'Batch MSA');
+    }
+  }
+
+  const seenBatchHashes = new Map();
   return items.map((item) => {
-    const clean = (item.text || '').trim();
-    const sha16 = computeNormalizedSha256(clean).slice(0, 16);
+    const rawClean = (item.text || '').trim();
+    const rawShaFull = computeNormalizedSha256(rawClean);
+    const { text: clean, repairedFields } = applyMigrationRepairsToText(rawClean, item.repairs);
+    const effectiveShaFull = computeNormalizedSha256(clean);
+    const sha16 = rawShaFull.slice(0, 16);
     const conf = assessContractConfidence(clean);
+
+    const vaultDupTitle =
+      existingHashMap.get(rawShaFull) || existingHashMap.get(effectiveShaFull) || null;
+    const batchDupTitle = seenBatchHashes.get(rawShaFull) || null;
+    const isDuplicate = Boolean(vaultDupTitle || batchDupTitle);
+    if (!seenBatchHashes.has(rawShaFull)) {
+      seenBatchHashes.set(rawShaFull, item.title || 'Previous batch file');
+    }
 
     if (!conf.isLikelyContract) {
       return {
         title: item.title || 'Unnamed Document',
         sha256Prefix: sha16,
-        readiness: 'needs_review',
-        isDuplicate: false,
+        sha256Full: rawShaFull,
+        readiness: isDuplicate ? 'duplicate' : 'needs_review',
+        isLikelyContract: false,
+        isDuplicate,
+        duplicateSource: vaultDupTitle ? 'vault' : batchDupTitle ? 'batch' : null,
+        duplicateOf: vaultDupTitle || batchDupTitle || null,
         orphanedParent: false,
         missingFields: ['Valid Contract Structure'],
+        repairedFields,
         docType: 'Non-Contract',
         counterparty: 'Not Detected',
         estimatedValue: 0,
+        governingLaw: 'Not Specified',
+        extractedDates: {
+          effectiveDate: 'Not Specified',
+          expirationDate: 'Not Specified',
+          termMonths: 0,
+          explicitDateFound: false,
+          explicitTermFound: false,
+        },
         riskScore: 0,
-        summary: conf.warning,
-        text: clean,
+        deadlinesCount: 0,
+        parentMsaId: null,
+        parentMsaTitle: null,
+        summary: isDuplicate
+          ? `Exact SHA-256 duplicate (${sha16}) of "${vaultDupTitle || batchDupTitle}".`
+          : conf.warning,
+        text: rawClean,
+        repairs: item.repairs || {},
       };
     }
-
-    const isDuplicate = existingHashes.has(sha16) || seenBatchHashes.has(sha16);
-    seenBatchHashes.add(sha16);
 
     const docType = item.docTypeOverride || detectDocType(clean);
     const parties = extractParties(clean);
@@ -965,44 +1051,66 @@ export function assessMigrationReadiness(items = [], existingContracts = [], pla
     if (docType !== 'NDA' && estimatedValue === 0) missingFields.push('Monetary Value');
     if (parties.counterparty === 'Unspecified Counterparty') missingFields.push('Counterparty Name');
 
+    const explicitParentId = item.repairs?.parentMsaId || item.parentMsaId || null;
+    const matchedVaultParent = explicitParentId
+      ? existingMsaById.get(explicitParentId) || null
+      : existingCounterpartyMsas.get(parties.counterparty.toLowerCase()) || null;
+    const matchedBatchParentTitle = batchMsaCounterparties.get(parties.counterparty.toLowerCase()) || null;
+
     const referencesParent = /forms part of.*master services agreement|governed by.*master services agreement|under the msa/i.test(clean);
-    const cptyLower = parties.counterparty.toLowerCase();
-    const hasParentMsa =
-      existingCounterpartyMsas.has(cptyLower) || batchMsaCounterparties.has(cptyLower);
-    const orphanedParent =
-      (docType === 'SOW' || docType === 'DPA' || docType === 'Amendment' || referencesParent) &&
-      !hasParentMsa;
+    const needsParentCheck = docType === 'SOW' || docType === 'DPA' || docType === 'Amendment' || referencesParent;
+    const hasParentMsa = Boolean(
+      matchedVaultParent ||
+      matchedBatchParentTitle ||
+      (item.repairs?.parentMsaTitle && item.repairs.parentMsaTitle.trim())
+    );
+    const orphanedParent = needsParentCheck && !hasParentMsa;
 
     let readiness = 'ready';
     if (isDuplicate) {
       readiness = 'duplicate';
-    } else if (orphanedParent || missingFields.length >= 2 || analysis.overallRiskScore >= 80) {
+    } else if (orphanedParent || missingFields.length >= 2) {
       readiness = 'needs_review';
     } else if (missingFields.length === 1 || analysis.overallRiskScore >= 40) {
       readiness = 'fixable';
     }
 
+    const parentTitleResolved =
+      matchedVaultParent?.title || matchedBatchParentTitle || item.repairs?.parentMsaTitle || null;
+
     return {
       title: analysis.title,
       sha256Prefix: sha16,
+      sha256Full: rawShaFull,
       readiness,
+      isLikelyContract: true,
       isDuplicate,
+      duplicateSource: vaultDupTitle ? 'vault' : batchDupTitle ? 'batch' : null,
+      duplicateOf: vaultDupTitle || batchDupTitle || null,
       orphanedParent,
       missingFields,
+      repairedFields,
       docType,
       counterparty: parties.counterparty,
       estimatedValue,
+      governingLaw,
+      extractedDates: dates,
       riskScore: analysis.overallRiskScore,
       deadlinesCount: analysis.obligations.length,
+      parentMsaId: matchedVaultParent?.id || explicitParentId || null,
+      parentMsaTitle: parentTitleResolved,
       summary: isDuplicate
-        ? `Exact SHA-256 match (${sha16}) already stored in Contracts Vault.`
+        ? `Exact SHA-256 duplicate (${sha16}) of ${vaultDupTitle ? 'Vault contract' : 'batch file'} "${vaultDupTitle || batchDupTitle}".`
         : orphanedParent
-          ? `Orphaned ${docType}: references a parent MSA for ${parties.counterparty} that is missing from Vault.`
+          ? `Orphaned ${docType}: references a parent MSA for ${parties.counterparty} not yet in Vault.`
           : missingFields.length > 0
-            ? `Missing ${missingFields.join(', ')}; Risk ${analysis.overallRiskScore}/100.`
-            : `Complete metadata; Risk ${analysis.overallRiskScore}/100.`,
-      text: clean,
+            ? `Missing ${missingFields.join(', ')}; Risk ${analysis.overallRiskScore}/100, ${analysis.obligations.length} deadlines.`
+            : repairedFields.length > 0
+              ? `Repaired (${repairedFields.join(', ')}) · Risk ${analysis.overallRiskScore}/100 · ${analysis.obligations.length} deadlines ready.`
+              : `Complete metadata · Risk ${analysis.overallRiskScore}/100 · ${analysis.obligations.length} deadlines extracted.`,
+      text: rawClean,
       docTypeOverride: docType,
+      repairs: item.repairs || {},
     };
   });
 }

@@ -9,12 +9,17 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 import { SAMPLE_CONTRACTS } from './data/sampleContracts.js';
-import { assessMigrationReadiness, computeWordDiff } from './services/clmDeterministicEngine.js';
+import {
+  applyMigrationRepairsToText,
+  assessMigrationReadiness,
+  computeNormalizedSha256,
+  computeWordDiff,
+} from './services/clmDeterministicEngine.js';
 import { maskSecret, probeProvider, runWithFallback } from './services/llmRouter.js';
 import { getEffectiveProviderState, readDb, writeDb } from './services/store.js';
 
 const require = createRequire(import.meta.url);
-const pdfParse = require('pdf-parse');
+const pdfParse = require('pdf-parse/lib/pdf-parse.js');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -198,8 +203,17 @@ app.post('/api/migration/assess', (req, res) => {
   }
   const db = readDb();
   const assessed = assessMigrationReadiness(items, db.contracts, db.playbook);
+  const vaultMsas = db.contracts
+    .filter((c) => c.docType === 'MSA')
+    .map((c) => ({
+      id: c.id,
+      title: c.title,
+      counterparty: c.parties?.counterparty || 'Unknown Counterparty',
+    }));
+
   res.json({
     assessedAt: new Date().toISOString(),
+    vaultMsas,
     summary: {
       total: assessed.length,
       ready: assessed.filter((a) => a.readiness === 'ready').length,
@@ -210,6 +224,120 @@ app.post('/api/migration/assess', (req, res) => {
     },
     items: assessed,
   });
+});
+
+app.post('/api/migration/commit', async (req, res) => {
+  try {
+    const { items } = req.body || {};
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'Select at least one clean contract to migrate.' });
+    }
+
+    const db = readDb();
+    const providerState = getEffectiveProviderState();
+    const knownHashes = new Set();
+    for (const c of db.contracts) {
+      knownHashes.add(computeNormalizedSha256(c.rawText || c.title));
+      if (c.migratedFrom?.sourceSha256) knownHashes.add(c.migratedFrom.sourceSha256);
+    }
+
+    const committedContracts = [];
+    const skippedDuplicates = [];
+    const skippedInvalid = [];
+
+    for (const item of items) {
+      const rawText = (item.text || '').trim();
+      if (rawText.length < 30) {
+        skippedInvalid.push({ title: item.title || 'Unnamed', reason: 'Document text too short (<30 chars)' });
+        continue;
+      }
+
+      const rawSha = computeNormalizedSha256(rawText);
+      const { text: repairedText, repairedFields } = applyMigrationRepairsToText(rawText, item.repairs);
+      const effectiveSha = computeNormalizedSha256(repairedText);
+
+      if (knownHashes.has(rawSha) || knownHashes.has(effectiveSha)) {
+        skippedDuplicates.push({
+          title: item.title || 'Unnamed',
+          sha256Prefix: rawSha.slice(0, 16),
+          reason: 'Exact SHA-256 already present in Vault or batch',
+        });
+        continue;
+      }
+
+      const result = await runWithFallback({
+        text: repairedText,
+        title: item.title?.trim(),
+        playbook: db.playbook,
+        providerState,
+        docTypeOverride: item.docTypeOverride,
+      });
+
+      if (result.isLikelyContract === false) {
+        skippedInvalid.push({
+          title: item.title || 'Non-Contract',
+          reason: result.confidenceWarning || 'Failed contract structure check',
+        });
+        continue;
+      }
+
+      knownHashes.add(rawSha);
+      knownHashes.add(effectiveSha);
+
+      const now = new Date().toISOString();
+      const newId = `ciq-${Math.floor(1050 + Math.random() * 8900)}`;
+      const record = {
+        id: newId,
+        createdAt: now,
+        updatedAt: now,
+        rawText: repairedText,
+        ...result,
+        residualRiskScore: result.overallRiskScore,
+        migratedFrom: {
+          sourceTitle: item.title || result.title,
+          sourceSha256: rawSha,
+          parentMsaId: item.repairs?.parentMsaId || item.parentMsaId || null,
+          parentMsaTitle: item.repairs?.parentMsaTitle || item.parentMsaTitle || null,
+          repairedFields,
+          migratedAt: now,
+        },
+        auditLog: [
+          {
+            id: `evt-${Date.now()}-${Math.floor(Math.random() * 999)}-0`,
+            timestamp: now,
+            actor: 'Migration Readiness Engine',
+            stage: '00 Legacy Migration -> Vault',
+            action:
+              repairedFields.length > 0
+                ? `Migrated from archive (${rawSha.slice(0, 12)}) with repaired fields: ${repairedFields.join(', ')}`
+                : `Migrated from legacy archive (${rawSha.slice(0, 12)})`,
+          },
+          {
+            id: `evt-${Date.now()}-${Math.floor(Math.random() * 999)}-1`,
+            timestamp: now,
+            actor: `${result.activeProvider} (${result.activeModel})`,
+            stage: '02-04 Extraction & Redlines',
+            action: `Processed ${result.clauses.length} clauses; Risk ${result.overallRiskScore}/100 (${result.riskGrade}); ${result.obligations.length} deadlines synced`,
+          },
+        ],
+      };
+
+      db.contracts.unshift(record);
+      committedContracts.push(record);
+    }
+
+    if (committedContracts.length > 0) {
+      writeDb(db);
+    }
+
+    res.status(committedContracts.length > 0 ? 201 : 200).json({
+      committedContracts,
+      skippedDuplicates,
+      skippedInvalid,
+    });
+  } catch (err) {
+    res.status(500).json({ error: `Migration commit error: ${err.message}` });
+  }
 });
 
 app.get('/api/contracts', (_req, res) => {

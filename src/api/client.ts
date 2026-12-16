@@ -2,6 +2,8 @@ import type {
   ApprovalStatus,
   ContractRecord,
   MigrationAssessmentReport,
+  MigrationCommitResult,
+  MigrationInputItem,
   ObligationItem,
   ObligationStatus,
   PlaybookConfig,
@@ -57,8 +59,14 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  assessMigration: (items: Array<{ title: string; text: string; docTypeOverride?: string }>) =>
+  assessMigration: (items: MigrationInputItem[]) =>
     request<MigrationAssessmentReport>('/api/migration/assess', {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    }),
+
+  commitMigration: (items: MigrationInputItem[]) =>
+    request<MigrationCommitResult>('/api/migration/commit', {
       method: 'POST',
       body: JSON.stringify({ items }),
     }),

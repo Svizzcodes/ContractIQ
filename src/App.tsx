@@ -103,7 +103,9 @@ export function App() {
   };
 
   const handleContractCreated = (created: ContractRecord) => {
-    setContracts((prev) => [created, ...prev]);
+    setContracts((prev) =>
+      prev.some((c) => c.id === created.id) ? prev : [created, ...prev]
+    );
     setActiveContractId(created.id);
     refreshObligations();
     notify(`Processed "${created.title}"`);

@@ -249,9 +249,10 @@ export function exportContractPdf(contract: ContractRecord) {
       doc.text(ob.dueDate, MARGIN, y);
 
       doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.4);
       doc.setTextColor(17, 10, 36);
-      const cleanTitle = ob.title.length > 52 ? `${ob.title.slice(0, 50)}..` : ob.title;
-      doc.text(cleanTitle, MARGIN + 26, y);
+      const cleanTitle = ob.title.length > 64 ? `${ob.title.slice(0, 62)}..` : ob.title;
+      doc.text(cleanTitle, MARGIN + 25, y);
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.2);
